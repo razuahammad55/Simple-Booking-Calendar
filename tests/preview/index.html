@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bluebird Booking — preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../public/css/frontend.css">
+<style>
+  :root {
+    --ink: #1d2429;
+    --muted: #6d777e;
+    --bg: #f7f5f1;
+    --accent: #1f4e5f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 48px 20px 80px;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .page { max-width: 1040px; margin: 0 auto; }
+  .eyebrow {
+    font-size: 11px;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  h1 {
+    font-family: "Cormorant Garamond", Georgia, serif;
+    font-size: clamp(30px, 4vw, 46px);
+    font-weight: 600;
+    line-height: 1.1;
+    margin: 0 0 8px;
+    letter-spacing: -.01em;
+  }
+  .lede { color: var(--muted); max-width: 60ch; margin: 0 0 28px; font-size: 15px; line-height: 1.6; }
+  .suite-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 16px; flex-wrap: wrap; margin-bottom: 4px;
+  }
+  .suite-head h2 { font-family: "Cormorant Garamond", Georgia, serif; font-size: 26px; margin: 0; font-weight: 600; }
+  .rate { font-size: 13px; color: var(--muted); }
+  .rate b { color: var(--ink); font-size: 15px; }
+  .demo-note {
+    margin-top: 40px; padding: 16px 18px; border-radius: 10px;
+    background: #fff; border: 1px solid #e6e2d9; font-size: 13px; color: var(--muted);
+  }
+  .demo-note code { background: #f4f1eb; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="eyebrow">Bluebird Estate · Mt Pleasant, Arkansas</div>
+  <h1>Reserve the Blue Sky Suite</h1>
+  <p class="lede">Five bedrooms, a full kitchen, and an 85-foot porch. Sleeps up to 12 guests. Two-night minimum.</p>
+
+  <div class="suite-head">
+    <h2>Blue Sky Suite</h2>
+    <div class="rate"><b>$250</b> / night + tax &amp; cleaning</div>
+  </div>
+
+  <!-- ================= Booking widget (static demo markup) ================= -->
+  <div class="bbe-booking" style="--bbe-accent:#1f4e5f"
+       data-suite="blue-sky" data-year="2026" data-month="12" data-min-nights="2">
+
+    <div class="bbe-booking-shell">
+      <div class="bbe-booking-grid">
+
+        <div class="bbe-cal-pane">
+          <div class="bbe-cal-head">
+            <button type="button" class="bbe-cal-nav" aria-label="Previous month">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <div class="bbe-cal-month">December 2026</div>
+            <button type="button" class="bbe-cal-nav" aria-label="Next month">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+          </div>
+
+          <div class="bbe-legend">
+            <span><i class="bbe-dot bbe-dot-available"></i>Available</span>
+            <span><i class="bbe-dot bbe-dot-booked"></i>Booked</span>
+            <span><i class="bbe-dot bbe-dot-selected"></i>Selected</span>
+          </div>
+
+          <div class="bbe-cal-body" id="demo-cal"></div>
+        </div>
+
+        <div class="bbe-form-pane">
+          <div class="bbe-summary">
+            <div class="bbe-summary-row">
+              <div>
+                <span class="bbe-summary-label">Check-in</span>
+                <strong id="demo-in">10 Dec 2026</strong>
+              </div>
+              <div class="bbe-summary-sep"></div>
+              <div>
+                <span class="bbe-summary-label">Check-out</span>
+                <strong id="demo-out">14 Dec 2026</strong>
+              </div>
+            </div>
+            <div class="bbe-summary-foot">
+              <span id="demo-nights">4 nights</span>
+              <span class="bbe-summary-min">2 nights minimum</span>
+            </div>
+          </div>
+
+          <div class="bbe-hint" hidden>Choose your check-in date.</div>
+
+          <form class="bbe-request-form" id="demo-form">
+            <div class="bbe-fields">
+              <label class="bbe-input">
+                <span>Full name <b>*</b></span>
+                <input type="text" placeholder="Jane Doe" required>
+              </label>
+              <label class="bbe-input">
+                <span>Email <b>*</b></span>
+                <input type="email" placeholder="jane@example.com" required>
+              </label>
+              <label class="bbe-input">
+                <span>Phone <b>*</b></span>
+                <input type="tel" placeholder="(512) 555-0134" required>
+              </label>
+              <label class="bbe-input">
+                <span>Guests</span>
+                <select><option>2</option><option>4</option><option>8</option><option>12</option></select>
+              </label>
+              <label class="bbe-input bbe-input-wide">
+                <span>Occasion (optional)</span>
+                <select><option>Wedding</option><option>Family gathering</option><option>Romantic getaway</option></select>
+              </label>
+              <label class="bbe-input bbe-input-wide">
+                <span>Anything we should know?</span>
+                <textarea rows="3" placeholder="Arriving late, celebrating an anniversary..."></textarea>
+              </label>
+            </div>
+            <button type="submit" class="bbe-submit">Request these dates</button>
+            <p class="bbe-form-note">No payment is taken now. We review every request and reply personally.</p>
+          </form>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  <!-- ================= /Booking widget ================= -->
+
+  <div class="demo-note">
+    <strong>Preview note.</strong> Static markup for design review — the
+    calendar grid below is generated by <code>tests/preview/preview.js</code> to
+    mimic the PHP output. In WordPress the same markup comes from
+    <code>public/views/partials/calendar-month.php</code>.
+  </div>
+</div>
+
+<script src="preview.js"></script>
+</body>
+</html>

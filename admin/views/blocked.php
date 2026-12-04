@@ -1,57 +1,101 @@
 <?php
 /**
- * Admin: Blocked Dates page.
+ * Admin: blocked dates list.
+ *
+ * @var array $blocked_dates
+ * @var array $props
+ * @var array $settings
+ *
+ * @package Bluebird_Booking
  */
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
-$date_format = get_option('sbc_settings')['date_format'] ?? 'F j, Y';
+$date_format = !empty($settings['date_format']) ? $settings['date_format'] : 'F j, Y';
+$prop_names  = array();
+foreach ($props as $p) {
+    $prop_names[(int) $p->id] = $p->name;
+}
+
+$current = isset($_GET['property']) ? intval($_GET['property']) : 0;
 ?>
-<div class="wrap sbc-admin-wrap">
-    <h1><?php echo esc_html__('Blocked Dates', 'simple-booking-calendar'); ?></h1>
-    <p><?php esc_html_e('Manage manually blocked (unavailable) dates. Blocked dates cannot be selected by guests.', 'simple-booking-calendar'); ?></p>
+<div class="wrap bbe-wrap">
+    <div class="bbe-page-head">
+        <div>
+            <h1><?php esc_html_e('Blocked Dates', 'bluebird-booking'); ?></h1>
+            <p class="bbe-sub"><?php esc_html_e('Manual blocks and dates imported from Airbnb / VRBO.', 'bluebird-booking'); ?></p>
+        </div>
+        <div class="bbe-head-actions">
+            <a href="<?php echo esc_url(admin_url('admin.php?page=bbe-calendar' . ($current ? '&property=' . $current : ''))); ?>" class="bbe-btn bbe-btn-primary"><?php esc_html_e('Block dates', 'bluebird-booking'); ?></a>
+        </div>
+    </div>
 
-    <table class="wp-list-table widefat fixed striped sbc-blocked-table">
-        <thead>
-            <tr>
-                <th class="manage-column" style="width:60px;"><?php esc_html_e('ID', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column"><?php esc_html_e('Start Date', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column"><?php esc_html_e('End Date', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column"><?php esc_html_e('Nights', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column"><?php esc_html_e('Reason', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column"><?php esc_html_e('Created', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column" style="width:100px;"><?php esc_html_e('Actions', 'simple-booking-calendar'); ?></th>
-            </tr>
-        </thead>
-        <tbody id="sbc-blocked-list">
+    <?php if (count($props) > 1) : ?>
+        <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="bbe-filters bbe-filters-slim">
+            <input type="hidden" name="page" value="bbe-blocked">
+            <label class="bbe-field">
+                <span><?php esc_html_e('Suite', 'bluebird-booking'); ?></span>
+                <select name="property" onchange="this.form.submit()">
+                    <option value="0"><?php esc_html_e('All suites', 'bluebird-booking'); ?></option>
+                    <?php foreach ($props as $p) : ?>
+                        <option value="<?php echo esc_attr($p->id); ?>" <?php selected($current, $p->id); ?>><?php echo esc_html($p->name); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+        </form>
+    <?php endif; ?>
+
+    <div class="bbe-card">
         <?php if (empty($blocked_dates)) : ?>
-            <tr>
-                <td colspan="7" class="sbc-empty-state"><?php esc_html_e('No blocked dates. Use the Calendar page to block dates.', 'simple-booking-calendar'); ?></td>
-            </tr>
+            <div class="bbe-empty">
+                <span class="dashicons dashicons-lock"></span>
+                <h3><?php esc_html_e('Nothing blocked', 'bluebird-booking'); ?></h3>
+                <p><?php esc_html_e('Use the calendar to block dates for maintenance or owner stays.', 'bluebird-booking'); ?></p>
+            </div>
         <?php else : ?>
-            <?php foreach ($blocked_dates as $block) :
-                $d1 = new DateTime($block->start_date);
-                $d2 = new DateTime($block->end_date);
-                $nights = $d1->diff($d2)->days;
-            ?>
-            <tr data-id="<?php echo esc_attr($block->id); ?>">
-                <td><?php echo esc_html($block->id); ?></td>
-                <td><?php echo esc_html(date_i18n($date_format, strtotime($block->start_date))); ?></td>
-                <td><?php echo esc_html(date_i18n($date_format, strtotime($block->end_date))); ?></td>
-                <td><?php echo esc_html($nights); ?></td>
-                <td><?php echo esc_html($block->reason ?: '—'); ?></td>
-                <td><?php echo esc_html(date_i18n('M j, Y', strtotime($block->created_at))); ?></td>
-                <td>
-                    <button type="button" class="button button-small button-link-delete sbc-btn-unblock" data-id="<?php echo esc_attr($block->id); ?>"><?php esc_html_e('Remove', 'simple-booking-calendar'); ?></button>
-                </td>
-            </tr>
-            <?php endforeach; ?>
+            <table class="bbe-table">
+                <thead>
+                    <tr>
+                        <th><?php esc_html_e('Suite', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('From', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('To', 'bluebird-booking'); ?></th>
+                        <th class="bbe-ta-c"><?php esc_html_e('Nights', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Source', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Reason', 'bluebird-booking'); ?></th>
+                        <th class="bbe-ta-r"><?php esc_html_e('', 'bluebird-booking'); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($blocked_dates as $block) :
+                        $nights = (int) (new DateTime($block->start_date))->diff(new DateTime($block->end_date))->days;
+                        $is_imported = strpos($block->source, 'ical:') === 0;
+                        ?>
+                        <tr data-id="<?php echo esc_attr($block->id); ?>">
+                            <td><?php echo esc_html(isset($prop_names[(int) $block->property_id]) ? $prop_names[(int) $block->property_id] : '—'); ?></td>
+                            <td><?php echo esc_html(date_i18n($date_format, strtotime($block->start_date))); ?></td>
+                            <td><?php echo esc_html(date_i18n($date_format, strtotime($block->end_date))); ?></td>
+                            <td class="bbe-ta-c"><?php echo esc_html($nights); ?></td>
+                            <td>
+                                <?php if ($is_imported) : ?>
+                                    <span class="bbe-status bbe-status-approved"><?php esc_html_e('Imported', 'bluebird-booking'); ?></span>
+                                <?php else : ?>
+                                    <span class="bbe-status bbe-status-cancelled"><?php esc_html_e('Manual', 'bluebird-booking'); ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <td class="bbe-muted"><?php echo esc_html($block->reason !== '' ? $block->reason : '—'); ?></td>
+                            <td class="bbe-ta-r">
+                                <?php if ($is_imported) : ?>
+                                    <span class="bbe-muted" title="<?php esc_attr_e('Managed by the connected calendar', 'bluebird-booking'); ?>">&mdash;</span>
+                                <?php else : ?>
+                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-quiet bbe-btn-unblock" data-id="<?php echo esc_attr($block->id); ?>"><?php esc_html_e('Remove', 'bluebird-booking'); ?></button>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         <?php endif; ?>
-        </tbody>
-    </table>
-
-    <p class="sbc-note">
-        <a href="<?php echo esc_url(admin_url('admin.php?page=sbc-calendar')); ?>" class="button button-primary"><?php esc_html_e('Open Calendar to Block Dates', 'simple-booking-calendar'); ?></a>
-    </p>
+    </div>
 </div>

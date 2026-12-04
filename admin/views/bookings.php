@@ -1,131 +1,213 @@
 <?php
 /**
- * Admin: All Bookings page.
+ * Admin: bookings list.
+ *
+ * @var array  $result   Bookings query result.
+ * @var array  $args     Query args.
+ * @var array  $settings Settings array.
+ * @var array  $props    Properties.
+ *
+ * @package Bluebird_Booking
  */
+
 if (!defined('ABSPATH')) {
     exit;
 }
+
+$date_format = !empty($settings['date_format']) ? $settings['date_format'] : 'F j, Y';
+$statuses    = array(
+    ''          => __('All statuses', 'bluebird-booking'),
+    'pending'   => __('Pending', 'bluebird-booking'),
+    'approved'  => __('Approved', 'bluebird-booking'),
+    'rejected'  => __('Rejected', 'bluebird-booking'),
+    'cancelled' => __('Cancelled', 'bluebird-booking'),
+);
+
+$prop_names = array();
+foreach ($props as $p) {
+    $prop_names[(int) $p->id] = $p->name;
+}
+
+$pending_count = 0;
+foreach ($result['bookings'] as $row) {
+    if ($row->status === 'pending') {
+        $pending_count++;
+    }
+}
 ?>
-<div class="wrap sbc-admin-wrap">
-    <h1 class="wp-heading-inline"><?php echo esc_html__('All Bookings', 'simple-booking-calendar'); ?></h1>
-    <hr class="wp-header-end">
+<div class="wrap bbe-wrap">
+    <div class="bbe-page-head">
+        <div>
+            <h1><?php esc_html_e('Bookings', 'bluebird-booking'); ?></h1>
+            <p class="bbe-sub">
+                <?php
+                printf(
+                    /* translators: %d: total bookings */
+                    esc_html(_n('%d reservation request', '%d reservation requests', intval($result['total']), 'bluebird-booking')),
+                    intval($result['total'])
+                );
+                ?>
+                <?php if ($pending_count) : ?>
+                    <span class="bbe-pill bbe-pill-warn"><?php echo esc_html(sprintf(_n('%d awaiting review', '%d awaiting review', $pending_count, 'bluebird-booking'), $pending_count)); ?></span>
+                <?php endif; ?>
+            </p>
+        </div>
+        <div class="bbe-head-actions">
+            <a href="<?php echo esc_url(admin_url('post-new.php?post_type=' . BBE_POST_TYPE)); ?>" class="bbe-btn bbe-btn-ghost"><?php esc_html_e('Manage suites', 'bluebird-booking'); ?></a>
+            <a href="<?php echo esc_url(admin_url('admin.php?page=bbe-calendar')); ?>" class="bbe-btn bbe-btn-primary"><?php esc_html_e('Open calendar', 'bluebird-booking'); ?></a>
+        </div>
+    </div>
 
-    <?php
-    $statuses = array(
-        ''          => __('All Statuses', 'simple-booking-calendar'),
-        'pending'   => __('Pending', 'simple-booking-calendar'),
-        'approved'  => __('Approved', 'simple-booking-calendar'),
-        'rejected'  => __('Rejected', 'simple-booking-calendar'),
-        'cancelled' => __('Cancelled', 'simple-booking-calendar'),
-    );
-    $current_status = isset($_GET['status']) ? sanitize_text_field(wp_unslash($_GET['status'])) : '';
-    $current_search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
-    ?>
+    <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="bbe-filters">
+        <input type="hidden" name="page" value="bbe-bookings">
 
-    <div class="sbc-filters">
-        <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>">
-            <input type="hidden" name="page" value="sbc-bookings">
-            <div class="sbc-filter-row">
-                <input type="text" name="s" placeholder="<?php esc_attr_e('Search name, email, reference, phone...', 'simple-booking-calendar'); ?>" value="<?php echo esc_attr($current_search); ?>" class="regular-text">
+        <div class="bbe-filter-grid">
+            <label class="bbe-field">
+                <span><?php esc_html_e('Search', 'bluebird-booking'); ?></span>
+                <input type="search" name="s" value="<?php echo esc_attr($args['search']); ?>" placeholder="<?php esc_attr_e('Name, email, reference…', 'bluebird-booking'); ?>">
+            </label>
+
+            <label class="bbe-field">
+                <span><?php esc_html_e('Status', 'bluebird-booking'); ?></span>
                 <select name="status">
-                    <?php foreach ($statuses as $s_val => $s_label) : ?>
-                        <option value="<?php echo esc_attr($s_val); ?>" <?php selected($current_status, $s_val); ?>><?php echo esc_html($s_label); ?></option>
+                    <?php foreach ($statuses as $value => $label) : ?>
+                        <option value="<?php echo esc_attr($value); ?>" <?php selected($args['status'], $value); ?>><?php echo esc_html($label); ?></option>
                     <?php endforeach; ?>
                 </select>
-                <input type="text" name="date_from" placeholder="<?php esc_attr_e('Check-in from (YYYY-MM-DD)', 'simple-booking-calendar'); ?>" value="<?php echo esc_attr($args['date_from']); ?>" class="sbc-date-input">
-                <input type="text" name="date_to" placeholder="<?php esc_attr_e('Check-in to (YYYY-MM-DD)', 'simple-booking-calendar'); ?>" value="<?php echo esc_attr($args['date_to']); ?>" class="sbc-date-input">
-                <?php submit_button(__('Filter', 'simple-booking-calendar'), 'button', 'submit', false); ?>
-                <a href="<?php echo esc_url(admin_url('admin.php?page=sbc-bookings')); ?>" class="button"><?php esc_html_e('Reset', 'simple-booking-calendar'); ?></a>
+            </label>
+
+            <label class="bbe-field">
+                <span><?php esc_html_e('Suite', 'bluebird-booking'); ?></span>
+                <select name="property">
+                    <option value="0"><?php esc_html_e('All suites', 'bluebird-booking'); ?></option>
+                    <?php foreach ($props as $p) : ?>
+                        <option value="<?php echo esc_attr($p->id); ?>" <?php selected($args['property_id'], $p->id); ?>><?php echo esc_html($p->name); ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </label>
+
+            <label class="bbe-field">
+                <span><?php esc_html_e('From', 'bluebird-booking'); ?></span>
+                <input type="date" name="date_from" value="<?php echo esc_attr($args['date_from']); ?>">
+            </label>
+
+            <label class="bbe-field">
+                <span><?php esc_html_e('To', 'bluebird-booking'); ?></span>
+                <input type="date" name="date_to" value="<?php echo esc_attr($args['date_to']); ?>">
+            </label>
+
+            <div class="bbe-field bbe-field-actions">
+                <button type="submit" class="bbe-btn bbe-btn-primary"><?php esc_html_e('Filter', 'bluebird-booking'); ?></button>
+                <a href="<?php echo esc_url(admin_url('admin.php?page=bbe-bookings')); ?>" class="bbe-btn bbe-btn-ghost"><?php esc_html_e('Reset', 'bluebird-booking'); ?></a>
             </div>
-        </form>
-    </div>
+        </div>
+    </form>
 
-    <table class="wp-list-table widefat fixed striped sbc-bookings-table">
-        <thead>
-            <tr>
-                <th class="manage-column column-reference"><?php esc_html_e('Reference', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-name"><?php esc_html_e('Guest Name', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-email"><?php esc_html_e('Email', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-phone"><?php esc_html_e('Phone', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-dates"><?php esc_html_e('Check-in / Check-out', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-guests"><?php esc_html_e('Guests', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-status"><?php esc_html_e('Status', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-date"><?php esc_html_e('Submitted', 'simple-booking-calendar'); ?></th>
-                <th class="manage-column column-actions"><?php esc_html_e('Actions', 'simple-booking-calendar'); ?></th>
-            </tr>
-        </thead>
-        <tbody id="sbc-bookings-list">
+    <div class="bbe-card">
         <?php if (empty($result['bookings'])) : ?>
-            <tr>
-                <td colspan="9" class="sbc-empty-state"><?php esc_html_e('No bookings found.', 'simple-booking-calendar'); ?></td>
-            </tr>
+            <div class="bbe-empty">
+                <span class="dashicons dashicons-calendar"></span>
+                <h3><?php esc_html_e('No bookings yet', 'bluebird-booking'); ?></h3>
+                <p><?php esc_html_e('Reservation requests submitted through your website will appear here.', 'bluebird-booking'); ?></p>
+            </div>
         <?php else : ?>
-            <?php foreach ($result['bookings'] as $b) :
-                $status_class = 'sbc-status-' . esc_attr($b->status);
-                $date_fmt = $settings['date_format'] ?? 'F j, Y';
-            ?>
-            <tr data-id="<?php echo esc_attr($b->id); ?>" class="sbc-booking-row">
-                <td class="column-reference"><strong><?php echo esc_html($b->booking_reference); ?></strong></td>
-                <td class="column-name"><?php echo esc_html($b->guest_name); ?></td>
-                <td class="column-email"><a href="mailto:<?php echo esc_attr($b->guest_email); ?>"><?php echo esc_html($b->guest_email); ?></a></td>
-                <td class="column-phone"><?php echo esc_html($b->guest_phone); ?></td>
-                <td class="column-dates">
-                    <?php echo esc_html(date_i18n($date_fmt, strtotime($b->check_in))); ?><br>
-                    <small><?php echo esc_html__('to', 'simple-booking-calendar'); ?> <?php echo esc_html(date_i18n($date_fmt, strtotime($b->check_out))); ?></small>
-                </td>
-                <td class="column-guests"><?php echo esc_html($b->guest_count); ?></td>
-                <td class="column-status"><span class="sbc-status-badge <?php echo esc_attr($status_class); ?>"><?php echo esc_html(ucfirst($b->status)); ?></span></td>
-                <td class="column-date"><?php echo esc_html(date_i18n('M j, Y g:i A', strtotime($b->created_at))); ?></td>
-                <td class="column-actions sbc-actions-cell">
-                    <button type="button" class="button button-small sbc-btn-view" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('View', 'simple-booking-calendar'); ?></button>
-                    <?php if ($b->status === 'pending') : ?>
-                        <button type="button" class="button button-small button-primary sbc-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Approve', 'simple-booking-calendar'); ?></button>
-                        <button type="button" class="button button-small sbc-btn-reject" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Reject', 'simple-booking-calendar'); ?></button>
-                    <?php endif; ?>
-                    <?php if ($b->status === 'approved') : ?>
-                        <button type="button" class="button button-small sbc-btn-cancel" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Cancel', 'simple-booking-calendar'); ?></button>
-                    <?php endif; ?>
-                    <?php if ($b->status === 'rejected' || $b->status === 'cancelled') : ?>
-                        <button type="button" class="button button-small button-primary sbc-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Reinstate', 'simple-booking-calendar'); ?></button>
-                    <?php endif; ?>
-                    <button type="button" class="button button-small button-link-delete sbc-btn-delete" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Delete', 'simple-booking-calendar'); ?></button>
-                </td>
-            </tr>
-            <?php endforeach; ?>
+            <table class="bbe-table bbe-bookings-table">
+                <thead>
+                    <tr>
+                        <th><?php esc_html_e('Reference', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Guest', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Suite', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Dates', 'bluebird-booking'); ?></th>
+                        <th class="bbe-ta-c"><?php esc_html_e('Guests', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Status', 'bluebird-booking'); ?></th>
+                        <th><?php esc_html_e('Received', 'bluebird-booking'); ?></th>
+                        <th class="bbe-ta-r"><?php esc_html_e('Actions', 'bluebird-booking'); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($result['bookings'] as $b) : ?>
+                        <tr data-id="<?php echo esc_attr($b->id); ?>" class="bbe-booking-row">
+                            <td><span class="bbe-ref"><?php echo esc_html($b->booking_reference); ?></span></td>
+                            <td>
+                                <strong><?php echo esc_html($b->guest_name); ?></strong>
+                                <div class="bbe-muted">
+                                    <a href="mailto:<?php echo esc_attr($b->guest_email); ?>"><?php echo esc_html($b->guest_email); ?></a>
+                                </div>
+                                <?php if (!empty($b->guest_phone)) : ?>
+                                    <div class="bbe-muted"><?php echo esc_html($b->guest_phone); ?></div>
+                                <?php endif; ?>
+                            </td>
+                            <td><?php echo esc_html(isset($prop_names[(int) $b->property_id]) ? $prop_names[(int) $b->property_id] : '—'); ?></td>
+                            <td>
+                                <span class="bbe-date"><?php echo esc_html(date_i18n($date_format, strtotime($b->check_in))); ?></span>
+                                <span class="bbe-date-arrow">→</span>
+                                <span class="bbe-date"><?php echo esc_html(date_i18n($date_format, strtotime($b->check_out))); ?></span>
+                                <div class="bbe-muted">
+                                    <?php
+                                    $nights = (int) (new DateTime($b->check_in))->diff(new DateTime($b->check_out))->days;
+                                    printf(
+                                        /* translators: %d: nights */
+                                        esc_html(_n('%d night', '%d nights', $nights, 'bluebird-booking')),
+                                        $nights
+                                    );
+                                    ?>
+                                </div>
+                            </td>
+                            <td class="bbe-ta-c"><?php echo esc_html($b->guest_count); ?></td>
+                            <td>
+                                <span class="bbe-status bbe-status-<?php echo esc_attr($b->status); ?>"><?php echo esc_html(ucfirst($b->status)); ?></span>
+                                <?php if (!empty($b->source) && $b->source !== 'website') : ?>
+                                    <div class="bbe-muted"><?php echo esc_html(ucfirst($b->source)); ?></div>
+                                <?php endif; ?>
+                            </td>
+                            <td class="bbe-muted"><?php echo esc_html(date_i18n('M j, Y', strtotime($b->created_at))); ?></td>
+                            <td class="bbe-ta-r bbe-actions-cell">
+                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('View', 'bluebird-booking'); ?></button>
+                                <?php if ($b->status === 'pending') : ?>
+                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-primary bbe-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Approve', 'bluebird-booking'); ?></button>
+                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-danger bbe-btn-reject" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Decline', 'bluebird-booking'); ?></button>
+                                <?php elseif ($b->status === 'approved') : ?>
+                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-danger bbe-btn-cancel" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Cancel', 'bluebird-booking'); ?></button>
+                                <?php else : ?>
+                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Reinstate', 'bluebird-booking'); ?></button>
+                                <?php endif; ?>
+                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-quiet bbe-btn-delete" data-id="<?php echo esc_attr($b->id); ?>" title="<?php esc_attr_e('Delete', 'bluebird-booking'); ?>">&times;</button>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         <?php endif; ?>
-        </tbody>
-    </table>
-
-    <?php if ($result['pages'] > 1) :
-        $paged = $args['paged'];
-        $base = add_query_arg(array(
-            'page'      => 'sbc-bookings',
-            'status'    => $current_status,
-            's'         => urlencode($current_search),
-            'date_from' => $args['date_from'],
-            'date_to'   => $args['date_to'],
-        ), admin_url('admin.php'));
-    ?>
-    <div class="sbc-pagination">
-        <?php
-        echo wp_kses_post(paginate_links(array(
-            'base'      => $base . '&paged=%#%',
-            'format'    => '',
-            'current'   => $paged,
-            'total'     => $result['pages'],
-            'prev_text' => __('&laquo; Previous', 'simple-booking-calendar'),
-            'next_text' => __('Next &raquo;', 'simple-booking-calendar'),
-        )));
-        ?>
     </div>
+
+    <?php if (!empty($result['pages']) && $result['pages'] > 1) : ?>
+        <div class="bbe-pagination">
+            <?php
+            echo wp_kses_post(paginate_links(array(
+                'base'      => add_query_arg(array(
+                    'page'      => 'bbe-bookings',
+                    'status'    => $args['status'],
+                    's'         => rawurlencode($args['search']),
+                    'property'  => $args['property_id'],
+                    'date_from' => $args['date_from'],
+                    'date_to'   => $args['date_to'],
+                ), admin_url('admin.php')) . '&paged=%#%',
+                'format'    => '',
+                'current'   => $args['paged'],
+                'total'     => $result['pages'],
+                'prev_text' => '&larr;',
+                'next_text' => '&rarr;',
+                'type'      => 'list',
+            )));
+            ?>
+        </div>
     <?php endif; ?>
 </div>
 
-<!-- Booking details modal -->
-<div id="sbc-booking-modal" class="sbc-modal" style="display:none;">
-    <div class="sbc-modal-overlay"></div>
-    <div class="sbc-modal-content">
-        <span class="sbc-modal-close">&times;</span>
-        <div id="sbc-modal-body"></div>
+<div id="bbe-modal" class="bbe-modal" hidden>
+    <div class="bbe-modal-backdrop" data-bbe-close></div>
+    <div class="bbe-modal-panel" role="dialog" aria-modal="true">
+        <button type="button" class="bbe-modal-x" data-bbe-close aria-label="<?php esc_attr_e('Close', 'bluebird-booking'); ?>">&times;</button>
+        <div id="bbe-modal-body"></div>
     </div>
 </div>

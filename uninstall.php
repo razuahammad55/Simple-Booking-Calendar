@@ -1,31 +1,56 @@
 <?php
 /**
- * Uninstall handler for Simple Booking Calendar.
+ * Uninstall handler for Bluebird Booking.
  *
- * Fired when the plugin is deleted from the WordPress dashboard.
- * Removes all plugin data if the user has chosen to delete all data.
+ * Runs only when the plugin is deleted from the Plugins screen. Removes all
+ * plugin data: options, custom tables, scheduled events and transients.
  *
- * @package Simple_Booking_Calendar
+ * @package Bluebird_Booking
  */
 
-// If uninstall not called from WordPress, exit.
+// If uninstall was not called from WordPress, exit.
 if (!defined('WP_UNINSTALL_PLUGIN')) {
     exit;
 }
 
 global $wpdb;
 
-// Delete options.
-delete_option('sbc_settings');
-delete_option('sbc_db_version');
+// Clear scheduled sync first so nothing writes during teardown.
+wp_clear_scheduled_hook('bbe_ical_sync_event');
 
-// Drop custom database tables.
-$table_bookings = $wpdb->prefix . 'sbc_bookings';
-$table_blocked = $wpdb->prefix . 'sbc_blocked_dates';
+// Options.
+$options = array(
+    'bbe_settings',
+    'bbe_db_version',
+    'bbe_schema_ready',
+    'bbe_ical_last_run',
+    'bbe_ical_last_success',
+);
 
-$wpdb->query("DROP TABLE IF EXISTS $table_bookings");
-$wpdb->query("DROP TABLE IF EXISTS $table_blocked");
+foreach ($options as $option) {
+    delete_option($option);
+}
 
-// Clean up transients.
-$wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '_transient_sbc_rate_%'");
-$wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '_transient_timeout_sbc_rate_%'");
+// Tables.
+$tables = array(
+    $wpdb->prefix . 'bbe_properties',
+    $wpdb->prefix . 'bbe_blocked_dates',
+    $wpdb->prefix . 'bbe_bookings',
+);
+
+foreach ($tables as $table) {
+    $wpdb->query("DROP TABLE IF EXISTS $table"); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+}
+
+// Transients left behind.
+$wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '\_transient\_bbe\_%'");
+$wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '\_transient\_timeout\_bbe\_%'");
+
+// Suite posts and their meta.
+$suite_ids = $wpdb->get_col(
+    $wpdb->prepare("SELECT ID FROM $wpdb->posts WHERE post_type = %s", 'bbe_suite')
+);
+
+foreach ($suite_ids as $suite_id) {
+    wp_delete_post((int) $suite_id, true);
+}

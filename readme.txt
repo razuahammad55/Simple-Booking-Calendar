@@ -1,6 +1,6 @@
-=== Simple Booking Calendar ===
-Contributors: simplebooking
-Tags: booking, calendar, reservation, availability, appointments
+=== Bluebird Booking ===
+Contributors: bluebirdestate
+Tags: booking, calendar, reservation, ical, airbnb, vrbo, availability, suites
 Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
@@ -8,99 +8,90 @@ Stable tag: 1.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A lightweight, secure, and user-friendly booking calendar plugin for reservation requests.
+Suite reservations with owner approval and two-way Airbnb / VRBO calendar sync.
 
 == Description ==
 
-Simple Booking Calendar is a complete reservation-request system that allows website visitors to check availability, select dates, and submit booking requests. Administrators can review, approve, reject, or cancel bookings, manually block unavailable dates, and customize calendar appearance and email notifications.
+Bluebird Booking is a self-contained reservation system for a property with
+multiple separately-bookable suites. Guests check availability, pick dates and
+send a request. The owner approves or declines from wp-admin.
 
-**This is a request-based system — no online payments required.** Bookings are created with "Pending" status until an administrator approves them.
+Availability is synchronised with Airbnb and VRBO in both directions using the
+free iCal feeds those platforms provide. No subscription, no channel manager,
+no third-party service — the WordPress site stays the master calendar.
 
-**Features include:**
+**Features**
 
-* Responsive monthly calendar with month navigation
-* Date range selection (check-in / check-out)
-* Clear visual distinction between available, pending, approved, and blocked dates
-* Back-to-back booking support (check-out date = next guest's check-in date)
-* Guest booking form with name, email, phone, guest count, and notes
-* Server-side validation prevents double-bookings
-* Unique booking reference numbers (format: SBC-YYYYMMDD-NNNN)
-* Admin dashboard with complete booking management
-* Admin calendar view for managing blocked dates
-* Email notifications to admin and guests (HTML templates)
-* Status change notifications
-* Customizable calendar colors and settings
-* Rate limiting and honeypot anti-spam protection
-* Works with standard WordPress pages and Elementor's Shortcode widget
-* Lightweight: no external libraries, assets load only when needed
+* Suites as a post type — each with its own calendar, rules and connections
+* Monthly availability calendar with date-range selection
+* Reservation requests with guest details, guest count and occasion
+* Owner approval workflow: pending, approved, declined, cancelled
+* Branded HTML email notifications to owner and guest
+* Manual date blocking, plus manual (phone) bookings
+* Two-way iCal sync with Airbnb, VRBO, Booking.com or any .ics feed
+* Private per-suite export URLs with rotatable tokens
+* Per-feed sync status, last-run time and error reporting
+* Safe reconciliation: cancellations release dates, broken feeds never delete
+* Test mode for staging
+* Responsive, accessible, self-contained styling
 
 == Installation ==
 
-1. Upload the `simple-booking-calendar` folder to the `/wp-content/plugins/` directory, or upload the ZIP file through the WordPress Plugins screen.
-2. Activate the plugin through the 'Plugins' menu in WordPress.
-3. Navigate to **Booking Calendar → Settings** to configure your options.
-4. Place the `[simple_booking_calendar]` shortcode on any page or post.
+1. Upload the plugin folder to `/wp-content/plugins/`, or upload the ZIP via
+   Plugins → Add New → Upload Plugin.
+2. Activate through the Plugins menu.
+3. Add your suites under **Suites → Add Suite**.
+4. Paste each listing's iCal URL into the suite's **Calendar Connections** box.
+5. Copy the suite's export URL into Airbnb and VRBO under "Import Calendar".
+6. Place `[bluebird_booking suite="your-suite-slug"]` on a page.
 
-== Shortcode ==
-
-Place the booking calendar on any page or post using:
-
-`[simple_booking_calendar]`
-
-This shortcode is fully compatible with Elementor's Shortcode widget.
-
-== Usage ==
-
-1. After activation, go to **Booking Calendar** in your WordPress dashboard.
-2. Configure your settings under **Settings** — set admin email, min/max advance booking periods, stay durations, calendar colors, and email options.
-3. Use the **Calendar** page to manually block unavailable dates (e.g., holidays, maintenance).
-4. Visit the page containing the shortcode to see the booking calendar.
-5. Guests select check-in and check-out dates, fill in their details, and submit. You will receive an email notification; pending bookings must be approved before they become confirmed.
-6. Use **All Bookings** to view, approve, reject, cancel, or delete reservations.
-
-== Status Descriptions ==
-
-* **Pending** — New booking request awaiting administrator review. Pending bookings also hold dates to prevent double-bookings while you review.
-* **Approved** — Booking confirmed. The dates are fully blocked for other guests.
-* **Rejected** — Request declined. Dates are released back to available.
-* **Cancelled** — Previously approved booking has been cancelled. Dates are released back to available.
+Only one copy of this plugin may be installed at a time.
 
 == Frequently Asked Questions ==
 
-= Does this plugin support online payments? =
+= Is iCal synchronisation instant? =
 
-No. Simple Booking Calendar is a reservation request system only. There are no payment gateways, credit card forms, or paid subscriptions. Administrators handle payment arrangements separately.
+No, and it cannot be. Airbnb refreshes connected calendars roughly every 3
+hours and VRBO roughly every 30 minutes. This plugin can poll incoming feeds
+every 15 minutes. The result prevents the large majority of double bookings but
+cannot rule them out entirely. Genuinely instant sync requires a paid channel
+manager.
 
-= Can guests book single-day stays? =
+= Does iCal send prices or guest details to Airbnb? =
 
-By default the minimum stay is 1 night (which requires selecting two dates: check-in and check-out the next day). Set minimum stay to 0 nights in a future update if you need same-day bookings.
+No. iCal carries availability dates only. Prices, photos, descriptions and
+guest details are managed separately in each platform.
 
-= Can I block dates manually? =
+= Can two suites share one calendar? =
 
-Yes. Go to **Booking Calendar → Calendar**, click **Block Dates**, and select the date range with an optional note.
+No — and they should not. If they did, a booking on one suite would black out
+the other. Each suite has its own calendar connections.
 
-= Will pending bookings hold dates? =
+= What happens if an Airbnb feed breaks? =
 
-Yes. When a guest submits a request, the dates are held as pending to prevent overlapping bookings while the administrator reviews. This prevents double-bookings during the review window. You can configure the pending expiration period in settings.
+Nothing is deleted. If a feed errors, times out, or suddenly returns far fewer
+events than before, the plugin skips destructive reconciliation, keeps your
+dates, and records a warning you can see in Sync & Settings.
 
-= Are email notifications customizable? =
+= Can I cancel a booking on Airbnb and free the dates here? =
 
-Yes. You can customize sender name/address, email subjects, and enable/disable each notification type from the Settings page.
+Yes. Cancelled events disappear from the feed (or arrive with STATUS:CANCELLED)
+and the next sync releases those dates automatically.
 
-= Is the plugin compatible with Elementor? =
+= Why does my sync run late? =
 
-Yes. The `[simple_booking_calendar]` shortcode works in Elementor's Shortcode widget.
+WordPress only runs scheduled tasks when someone visits the site. Add a real
+server cron job or a free external scheduler — see the plugin README.
 
 == Screenshots ==
 
-1. Frontend booking calendar with date selection
-2. Booking form after dates are selected
-3. Admin bookings management table
-4. Admin calendar management view
-5. Settings page
-6. Blocked dates management
+1. Guest-facing availability calendar and request form
+2. Booking requests list with approval actions
+3. Suite editor with calendar connections and export URL
+4. Sync & Settings with health reporting
 
 == Changelog ==
 
 = 1.0.0 =
-* Initial release.
+* Initial release: suites, reservation requests, approval workflow, email
+  notifications, manual blocking, two-way iCal sync with Airbnb and VRBO.
