@@ -253,5 +253,6 @@ function wp_remote_retrieve_body($response) {
 // ---------------------------------------------------------------------------
 // Load the classes under test.
 // ---------------------------------------------------------------------------
+require_once __DIR__ . '/../includes/class-bbe-availability.php';
 require_once __DIR__ . '/../includes/class-bbe-ical-parser.php';
 require_once __DIR__ . '/../includes/class-bbe-ical-sync.php';

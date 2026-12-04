@@ -153,12 +153,31 @@ Calendar sync health* warns you when runs are overdue.
 ### Tests
 
 ```bash
-php tests/run-tests.php        # parser, export feed, SSRF guard, scheduling
-php tests/run-sync-tests.php   # reconciliation, deletion safety, locks
+php tests/run-availability-tests.php   # booking rules: overlap, turnover, bad input
+php tests/run-tests.php                # parser, export feed, SSRF guard, scheduling
+php tests/run-sync-tests.php           # reconciliation, deletion safety, locks
 ```
 
-Both suites run without a WordPress install — `tests/bootstrap.php` provides
-minimal stubs. 97 assertions currently (66 + 31).
+All three run without a WordPress install — `tests/bootstrap.php` provides
+minimal stubs. 123 assertions currently (27 + 66 + 30).
+
+### How availability is decided
+
+`BBE_Availability::is_range_available()` is the single gate, used by the date
+checker, the booking creator and the admin. It:
+
+1. **Fails closed.** A malformed date, a backwards range or a zero-night range
+   is reported as unavailable, never bookable.
+2. **Walks the nights.** A stay occupies `[check-in, check-out)`, so a booking
+   ending on your arrival day and one starting on your departure day are both
+   fine. Comparison is night by night, so a corrupt row cannot open a hole.
+3. **Respects the turnover setting.** With same-day turnover off, touching
+   ranges conflict and the suite needs a clear day between stays.
+
+Rates are read from the suite's own **Nightly rate** field
+(`BBE_CPT::META_RATE`). The badge, the summary total and the server-side
+`calculate_total()` all resolve through `get_nightly_rate()`, so they can never
+disagree.
 
 ### Design preview
 

@@ -71,9 +71,9 @@ $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'mon
         </div>
 
         <div class="bbe-legend">
-            <span><i style="background:<?php echo esc_attr($settings['color_approved']); ?>"></i><?php esc_html_e('Approved', 'bluebird-booking'); ?></span>
-            <span><i style="background:<?php echo esc_attr($settings['color_pending']); ?>"></i><?php esc_html_e('Pending', 'bluebird-booking'); ?></span>
-            <span><i style="background:<?php echo esc_attr($settings['color_blocked']); ?>"></i><?php esc_html_e('Blocked / imported', 'bluebird-booking'); ?></span>
+            <span><i class="bbe-leg-approved"></i><?php esc_html_e('Approved', 'bluebird-booking'); ?></span>
+            <span><i class="bbe-leg-pending"></i><?php esc_html_e('Pending', 'bluebird-booking'); ?></span>
+            <span><i class="bbe-leg-blocked"></i><?php esc_html_e('Blocked / imported', 'bluebird-booking'); ?></span>
             <span><i class="bbe-leg-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
         </div>
 

@@ -416,6 +416,10 @@
     display: inline-block;
 }
 
+.bbe-leg-approved { background: #2f7d6d; }
+.bbe-leg-pending { background: #e8b44a; }
+.bbe-leg-blocked { background: #b4462f; }
+
 .bbe-leg-available {
     background: #fff;
     box-shadow: inset 0 0 0 1px #d3d8de;

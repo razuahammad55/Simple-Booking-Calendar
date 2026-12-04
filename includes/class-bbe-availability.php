@@ -24,6 +24,15 @@ class BBE_Availability {
     /**
      * Is the range blocked for this property?
      *
+     * Overlap is decided **night by night**, not row by row. A stay occupies
+     * [check_in, check_out), so a booking whose check_out equals this range's
+     * check_in does not collide, and a booking starting on this range's
+     * check_out does not collide either.
+     *
+     * Walking the nights instead of relying on one SQL predicate means an
+     * exotic row (a zero-night booking, a backwards range, a corrupt feed
+     * entry) can never quietly open a hole in the calendar.
+     *
      * @param int|object $property   Property ID or row.
      * @param string     $check_in   Y-m-d.
      * @param string     $check_out  Y-m-d.
@@ -31,65 +40,119 @@ class BBE_Availability {
      * @return bool True when a conflict exists.
      */
     public function is_range_available($property, $check_in, $check_out, $exclude_id = null) {
-        $property    = $this->plugin->properties->resolve($property);
-        $property_id = $property ? intval($property->id) : 0;
+        // A range that cannot be understood is never bookable. Failing closed
+        // is the only safe answer when the input is malformed.
+        $check_in  = $this->normalise_date($check_in);
+        $check_out = $this->normalise_date($check_out);
 
-        $overlapping = $this->plugin->db->get_overlapping_bookings(
-            $property_id,
-            $check_in,
-            $check_out,
-            $this->plugin->db->non_blocking_statuses(),
-            $exclude_id
-        );
-
-        if (!empty($overlapping)) {
+        if (!$check_in || !$check_out || $check_out <= $check_in) {
             return true;
         }
 
-        $blocked = $this->plugin->db->get_overlapping_blocked_dates($property_id, $check_in, $check_out);
-
-        return !empty($blocked);
+        return !empty($this->get_conflicts($property, $check_in, $check_out, $exclude_id));
     }
 
     /**
-     * Detailed conflict information (used for helpful error messages).
+     * Every booking or block that takes a night inside [check_in, check_out).
      *
      * @return array Array of conflict descriptors.
      */
-    public function get_conflicts($property, $check_in, $check_out) {
-        $property    = $this->plugin->properties->resolve($property);
-        $property_id = $property ? intval($property->id) : 0;
+    public function get_conflicts($property, $check_in, $check_out, $exclude_id = null) {
+        $property = $this->plugin->properties->resolve($property);
 
-        $conflicts = array();
+        $check_in  = $this->normalise_date($check_in);
+        $check_out = $this->normalise_date($check_out);
 
-        $bookings = $this->plugin->db->get_overlapping_bookings(
-            $property_id,
-            $check_in,
-            $check_out,
-            $this->plugin->db->non_blocking_statuses()
-        );
-
-        foreach ($bookings as $booking) {
-            $conflicts[] = array(
-                'type'  => 'booking',
-                'start' => $booking->check_in,
-                'end'   => $booking->check_out,
-                'label' => __('Existing booking', 'bluebird-booking'),
-            );
+        if (!$property || !$check_in || !$check_out || $check_out <= $check_in) {
+            return array();
         }
 
-        $blocks = $this->plugin->db->get_overlapping_blocked_dates($property_id, $check_in, $check_out);
+        $property_id = intval($property->id);
+
+        // Bookings spanning the range, plus a window either side so a row that
+        // merely touches the edge is considered and then correctly discarded.
+        $bookings = $this->plugin->db->get_bookings_in_range(
+            gmdate('Y-m-d', strtotime($check_in . ' -2 days')),
+            gmdate('Y-m-d', strtotime($check_out . ' +2 days')),
+            $property_id
+        );
+
+        $non_blocking = $this->plugin->db->non_blocking_statuses();
+        $turnover     = $this->plugin->db->allows_turnover();
+        $conflicts    = array();
+
+        foreach ($bookings as $booking) {
+            if ($exclude_id && intval($booking->id) === intval($exclude_id)) {
+                continue;
+            }
+
+            if (in_array($booking->status, $non_blocking, true)) {
+                continue;
+            }
+
+            if ($this->ranges_collide($booking->check_in, $booking->check_out, $check_in, $check_out, $turnover)) {
+                $conflicts[] = array(
+                    'type'  => 'booking',
+                    'start' => $booking->check_in,
+                    'end'   => $booking->check_out,
+                    'label' => __('Existing booking', 'bluebird-booking'),
+                );
+            }
+        }
+
+        $blocks = $this->plugin->db->get_blocked_dates(
+            gmdate('Y-m-d', strtotime($check_in . ' -2 days')),
+            gmdate('Y-m-d', strtotime($check_out . ' +2 days')),
+            $property_id
+        );
 
         foreach ($blocks as $block) {
-            $conflicts[] = array(
-                'type'  => 'block',
-                'start' => $block->start_date,
-                'end'   => $block->end_date,
-                'label' => $this->describe_source($block->source, $block->reason),
-            );
+            if ($this->ranges_collide($block->start_date, $block->end_date, $check_in, $check_out, $turnover)) {
+                $conflicts[] = array(
+                    'type'  => 'block',
+                    'start' => $block->start_date,
+                    'end'   => $block->end_date,
+                    'label' => $this->describe_source($block->source, isset($block->reason) ? $block->reason : ''),
+                );
+            }
         }
 
         return $conflicts;
+    }
+
+    /**
+     * Do two date ranges share a night?
+     *
+     * Half-open when same-day turnover is allowed (touching ranges are fine),
+     * closed when it is switched off (the suite needs a clear day between
+     * stays). A zero-night or reversed row is treated as still occupying its
+     * check-in date so it can never be silently ignored.
+     *
+     * @return bool
+     */
+    private function ranges_collide($existing_in, $existing_out, $new_in, $new_out, $turnover) {
+        if ($existing_out <= $existing_in) {
+            return $existing_in >= $new_in && $existing_in < $new_out;
+        }
+
+        if ($turnover) {
+            return $existing_in < $new_out && $existing_out > $new_in;
+        }
+
+        return $existing_in <= $new_out && $existing_out >= $new_in;
+    }
+
+    /**
+     * Accept Y-m-d and reject anything else.
+     */
+    private function normalise_date($date) {
+        if (!is_string($date) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            return '';
+        }
+
+        $parsed = DateTime::createFromFormat('Y-m-d', $date);
+
+        return ($parsed && $parsed->format('Y-m-d') === $date) ? $date : '';
     }
 
     /**
@@ -194,52 +257,4 @@ class BBE_Availability {
         return $availability;
     }
 
-    /**
-     * Flat list of unavailable dates for the datepicker.
-     */
-    public function get_unavailable_dates_in_range($start_date, $end_date, $property = null) {
-        $start_ts = strtotime($start_date);
-        $end_ts   = strtotime($end_date);
-
-        $cursor = strtotime(gmdate('Y-m-01', $start_ts));
-        $last   = strtotime(gmdate('Y-m-01', $end_ts));
-
-        $unavailable = array();
-
-        while ($cursor <= $last) {
-            $availability = $this->get_month_availability(
-                intval(gmdate('Y', $cursor)),
-                intval(gmdate('n', $cursor)),
-                $property
-            );
-
-            foreach ($availability as $date => $info) {
-                if (!$info['available'] && $info['status'] !== 'past') {
-                    $unavailable[] = $date;
-                }
-            }
-
-            $cursor = strtotime('+1 month', $cursor);
-        }
-
-        return array_values(array_unique($unavailable));
-    }
-
-    /**
-     * Suggest the next available date range (used on sold-out messaging).
-     */
-    public function next_available_date($property = null, $from = null) {
-        $from = $from ?: current_time('Y-m-d');
-
-        for ($i = 0; $i < 365; $i++) {
-            $date         = gmdate('Y-m-d', strtotime($from . ' +' . $i . ' days'));
-            $availability = $this->get_month_availability(intval(gmdate('Y', strtotime($date))), intval(gmdate('n', strtotime($date))), $property);
-
-            if (isset($availability[$date]) && $availability[$date]['status'] === 'available') {
-                return $date;
-            }
-        }
-
-        return null;
-    }
 }

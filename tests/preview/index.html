@@ -68,15 +68,6 @@
   <h1>Reserve the Blue Sky Suite</h1>
   <p class="lede">Five bedrooms, a full kitchen and an 85-foot porch. Sleeps up to 12 guests. Two-night minimum.</p>
 
-  <div class="preview-bar">
-    <span>Accent colour</span>
-    <div class="switch" id="accent-switch">
-      <button type="button" data-accent="#1f4e5f" aria-pressed="true">Teal</button>
-      <button type="button" data-accent="#8a4b2a" aria-pressed="false">Clay</button>
-      <button type="button" data-accent="#2f4f3e" aria-pressed="false">Forest</button>
-    </div>
-  </div>
-
   <!-- ===================== Booking widget (mirrors the PHP view) ===================== -->
   <div class="bbe-booking"
        data-suite="blue-sky"
@@ -84,7 +75,7 @@
        data-month="12"
        data-min-nights="2"
        data-currency="$"
-       data-rate="250">
+       data-rate="245">
 
     <div class="bbe-booking-shell">
       <div class="bbe-booking-grid">
@@ -130,7 +121,7 @@
               <p class="bbe-form-sub">Owner confirms within 24 hours</p>
             </div>
             <div class="bbe-rate">
-              <strong>$250</strong><span>/ night</span>
+              <strong data-bbe-rate>$245</strong><span>/ night</span>
             </div>
           </header>
 
@@ -151,9 +142,7 @@
             </div>
           </div>
 
-          <div class="bbe-hint" id="bbe-hint">Choose your check-in date on the calendar.</div>
-
-          <form class="bbe-request-form" id="bbe-request-form" novalidate hidden>
+          <form class="bbe-request-form" id="bbe-request-form" novalidate>
             <input type="text" name="bbe_hp" class="bbe-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
             <input type="hidden" name="suite" id="bbe-field-suite" value="blue-sky">
             <input type="hidden" name="check_in" id="bbe-field-in" value="">
@@ -182,24 +171,12 @@
               <label class="bbe-input">
                 <span>Guests</span>
                 <select name="guest_count" id="bbe-guest-count">
-                  <option value="1">1</option><option value="2">2</option><option value="3">3</option>
-                  <option value="4">4</option><option value="5">5</option><option value="6">6</option>
-                  <option value="8">8</option><option value="10">10</option><option value="12">12</option>
+                  <option value="1">1 Guest</option><option value="2">2 Guests</option><option value="3">3 Guests</option>
+                  <option value="4">4 Guests</option><option value="5">5 Guests</option><option value="6">6 Guests</option>
+                  <option value="8">8 Guests</option><option value="10">10 Guests</option><option value="12">12 Guests</option>
                 </select>
               </label>
             </div>
-
-            <label class="bbe-input">
-              <span>Occasion (optional)</span>
-              <select name="occasion">
-                <option value="">Select…</option>
-                <option>Wedding</option>
-                <option>Family gathering</option>
-                <option>Romantic getaway</option>
-                <option>Business stay</option>
-                <option>Other</option>
-              </select>
-            </label>
 
             <label class="bbe-input">
               <span>Arrival notes (optional)</span>
@@ -222,12 +199,12 @@
   <!-- ===================== /Booking widget ===================== -->
 
   <div class="demo-note">
-    <strong>Preview only.</strong> Click two dates to try the selection rules — a
-    range may not cross a booked night, and back-to-back stays are allowed
-    (check-out on the day the next guest checks in). Booked and synced nights are
-    struck through; the total updates from the nightly rate.
-    Markup mirrors <code>public/views/booking-calendar.php</code>,
-    behaviour mirrors <code>public/js/frontend.js</code>.
+    <strong>Preview only.</strong> Click two dates to try the selection rules. A
+    range may not cross a booked night; if it would, your clicked date becomes
+    the new check-in. Booked nights are struck through and the total updates
+    from the suite's nightly rate.
+    Markup mirrors <code>public/views/booking-calendar.php</code>, behaviour
+    mirrors <code>public/js/frontend.js</code>.
   </div>
 </div>
 

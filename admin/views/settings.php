@@ -182,14 +182,6 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                     <span><?php esc_html_e('Pending requests hold dates (recommended — prevents two guests requesting the same nights)', 'bluebird-booking'); ?></span>
                 </label>
                 <label class="bbe-toggle">
-                    <input type="checkbox" name="show_guests_field" value="1" <?php checked(!empty($settings['show_guests_field'])); ?>>
-                    <span><?php esc_html_e('Show the guest-count field on the booking form', 'bluebird-booking'); ?></span>
-                </label>
-                <label class="bbe-toggle">
-                    <input type="checkbox" name="show_occasion_field" value="1" <?php checked(!empty($settings['show_occasion_field'])); ?>>
-                    <span><?php esc_html_e('Show the occasion field on the booking form', 'bluebird-booking'); ?></span>
-                </label>
-                <label class="bbe-toggle">
                     <input type="checkbox" name="auto_append_calendar" value="1" <?php checked(!empty($settings['auto_append_calendar'])); ?>>
                     <span><?php esc_html_e('Add the booking calendar to every suite page automatically (no shortcode needed)', 'bluebird-booking'); ?></span>
                 </label>
@@ -232,10 +224,6 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                     <input type="checkbox" name="ical_sync_enabled" value="1" <?php checked(!empty($settings['ical_sync_enabled'])); ?>>
                     <span><?php esc_html_e('Refresh imported calendars automatically', 'bluebird-booking'); ?></span>
                 </label>
-                <label class="bbe-toggle">
-                    <input type="checkbox" name="ical_stale_warning" value="1" <?php checked(!empty($settings['ical_stale_warning'])); ?>>
-                    <span><?php esc_html_e('Warn guests when availability may be out of date', 'bluebird-booking'); ?></span>
-                </label>
                 <label class="bbe-toggle bbe-toggle-danger">
                     <input type="checkbox" name="ical_test_mode" value="1" <?php checked(!empty($settings['ical_test_mode'])); ?>>
                     <span><?php esc_html_e('Test mode — export URL returns no dates (safe for staging)', 'bluebird-booking'); ?></span>
@@ -249,22 +237,6 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                 <label class="bbe-field">
                     <span><?php esc_html_e('Brand accent', 'bluebird-booking'); ?></span>
                     <input type="text" class="bbe-color" name="brand_accent" value="<?php echo esc_attr($settings['brand_accent']); ?>">
-                </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Approved bookings', 'bluebird-booking'); ?></span>
-                    <input type="text" class="bbe-color" name="color_approved" value="<?php echo esc_attr($settings['color_approved']); ?>">
-                </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Pending requests', 'bluebird-booking'); ?></span>
-                    <input type="text" class="bbe-color" name="color_pending" value="<?php echo esc_attr($settings['color_pending']); ?>">
-                </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Blocked dates', 'bluebird-booking'); ?></span>
-                    <input type="text" class="bbe-color" name="color_blocked" value="<?php echo esc_attr($settings['color_blocked']); ?>">
-                </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Unavailable dates', 'bluebird-booking'); ?></span>
-                    <input type="text" class="bbe-color" name="color_unavailable" value="<?php echo esc_attr($settings['color_unavailable']); ?>">
                 </label>
                 <label class="bbe-field">
                     <span><?php esc_html_e('First day of week', 'bluebird-booking'); ?></span>

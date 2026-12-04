@@ -1,11 +1,12 @@
 /*
  * Design preview behaviour.
  *
- * Deliberately mirrors the rules in public/js/frontend.js:
- *   - a stay occupies [check_in, check_out), so check-out day is free
- *   - a range may not cross a booked / synced / blocked night
- *   - minimum stay is enforced
- *   - the total = nights x nightly rate
+ * Mirrors public/js/frontend.js:
+ *   - a stay occupies [check-in, check-out), so the check-out day is free
+ *   - a range may never cross an unavailable night
+ *   - picking a check-out that would cross one makes that date the new
+ *     check-in, exactly like the live widget
+ *   - total = nights x the suite's nightly rate
  *
  * No network calls: availability is faked locally.
  */
@@ -28,47 +29,43 @@
   var totalRow = document.getElementById('bbe-summary-total');
   var totalLabel = document.getElementById('bbe-total-label');
   var totalAmount = document.getElementById('bbe-total-amount');
-  var hint = document.getElementById('bbe-hint');
   var form = document.getElementById('bbe-request-form');
+  var submitBtn = document.getElementById('bbe-submit');
   var result = document.getElementById('bbe-result');
 
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
     'August', 'September', 'October', 'November', 'December'];
   var DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-  // --- fake availability -------------------------------------------------
-  // Owner booking + an Airbnb-synced booking, exactly like the real feed.
-  var manual = ['2026-12-05', '2026-12-06'];
+  // Faked availability: two synced nights and one owner block.
   var synced = ['2026-12-18', '2026-12-19', '2026-12-20'];
+  var manual = ['2026-12-05', '2026-12-06'];
 
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function key(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
   function daysInMonth(y, m) { return new Date(y, m, 0).getDate(); }
 
-  function isBlocked(k) { return manual.indexOf(k) > -1 || synced.indexOf(k) > -1; }
-
-  // --- state -------------------------------------------------------------
-  var view = { y: YEAR, m: MONTH };
-  var checkIn = null;
-  var checkOut = null;
-
-  function nightList(a, b) {
-    var out = [];
-    var cursor = new Date(a + 'T12:00:00');
-    var end = new Date(b + 'T12:00:00');
-    while (cursor < end) {
-      out.push(key(cursor.getFullYear(), cursor.getMonth() + 1, cursor.getDate()));
-      cursor.setDate(cursor.getDate() + 1);
-    }
-    return out;
+  function parseISO(iso) {
+    var p = iso.split('-');
+    return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
   }
 
-  function firstBlockedNight(a, b) {
-    var nights = nightList(a, b);
-    for (var i = 0; i < nights.length; i++) {
-      if (isBlocked(nights[i])) return nights[i];
-    }
-    return null;
+  function isoAfter(from, days) {
+    var d = parseISO(from);
+    d.setDate(d.getDate() + days);
+    return key(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
+
+  function isUnavailable(k) {
+    return synced.indexOf(k) > -1 || manual.indexOf(k) > -1;
+  }
+
+  var view = { y: YEAR, m: MONTH };
+  var checkIn = '';
+  var checkOut = '';
+
+  function nightsBetween(a, b) {
+    return Math.round((parseISO(b) - parseISO(a)) / 86400000);
   }
 
   function pretty(k) {
@@ -76,11 +73,23 @@
     return MONTHS[parseInt(p[1], 10) - 1].slice(0, 3) + ' ' + parseInt(p[2], 10) + ', ' + p[0];
   }
 
-  // --- rendering ---------------------------------------------------------
+  function money(amount) {
+    return CURRENCY + Math.round(amount).toLocaleString();
+  }
+
+  function maxCheckout(from) {
+    for (var i = 1; i <= 62; i++) {
+      var k = isoAfter(from, i);
+      if (isUnavailable(k)) return k;
+    }
+    return '';
+  }
+
   function render() {
     var total = daysInMonth(view.y, view.m);
     var firstDow = new Date(view.y, view.m - 1, 1).getDay();
     var todayKey = key(YEAR, MONTH, 4);
+    var limit = checkIn && !checkOut ? maxCheckout(checkIn) : '';
 
     monthLabel.textContent = MONTHS[view.m - 1] + ' ' + view.y;
 
@@ -97,17 +106,19 @@
     for (var d = 1; d <= total; d++) {
       var k = key(view.y, view.m, d);
       var cls = 'bbe-cal-cell';
+      var available = false;
 
       if (k < todayKey) cls += ' is-past';
       else if (synced.indexOf(k) > -1) cls += ' is-blocked is-synced';
       else if (manual.indexOf(k) > -1) cls += ' is-booked';
-      else cls += ' is-available';
+      else { cls += ' is-available'; available = true; }
 
-      if (checkIn && checkOut && k >= checkIn && k < checkOut) {
+      if (k === checkIn || (checkOut && k === checkOut)) {
+        cls = 'bbe-cal-cell is-selected';
+      } else if (available && checkIn && k > checkIn && !checkOut && (!limit || k < limit)) {
         cls = 'bbe-cal-cell is-range';
-        if (k === checkIn) cls = 'bbe-cal-cell is-selected';
-      } else if (k === checkIn) {
-        cls += ' is-selected';
+      } else if (available && checkIn && checkOut && k > checkIn && k < checkOut) {
+        cls = 'bbe-cal-cell is-range';
       }
 
       if (k === todayKey) cls += ' is-today';
@@ -133,70 +144,28 @@
   }
 
   function refreshSummary() {
-    sumIn.textContent = checkIn ? pretty(checkIn) : 'Select date';
-    sumOut.textContent = checkOut ? pretty(checkOut) : 'Select date';
+    var emptyLabel = 'Select date';
 
-    if (checkIn && checkOut) {
-      var nights = nightList(checkIn, checkOut).length;
-      hint.hidden = true;
-      form.hidden = false;
-      document.querySelector('.bbe-booking-grid').classList.add('is-complete');
+    sumIn.textContent = checkIn ? pretty(checkIn) : emptyLabel;
+    sumOut.textContent = checkOut ? pretty(checkOut) : emptyLabel;
 
-      if (RATE > 0) {
-        totalRow.hidden = false;
-        totalLabel.textContent = CURRENCY + RATE + ' × ' + nights + (nights === 1 ? ' night' : ' nights');
-        totalAmount.textContent = CURRENCY + (RATE * nights).toLocaleString();
-      }
+    if (checkIn && checkOut && RATE > 0) {
+      var nights = nightsBetween(checkIn, checkOut);
+      totalRow.hidden = false;
+      totalLabel.textContent = money(RATE) + ' × ' + nights + (nights === 1 ? ' night' : ' nights');
+      totalAmount.textContent = money(RATE * nights);
     } else {
-      hint.hidden = false;
-      form.hidden = true;
       totalRow.hidden = true;
-      document.querySelector('.bbe-booking-grid').classList.remove('is-complete');
     }
 
-    document.getElementById('bbe-field-in').value = checkIn || '';
-    document.getElementById('bbe-field-out').value = checkOut || '';
+    document.getElementById('bbe-field-in').value = checkIn;
+    document.getElementById('bbe-field-out').value = checkOut;
+    submitBtn.disabled = !(checkIn && checkOut);
   }
 
-  // --- selection ---------------------------------------------------------
-  function pick(date) {
-    result.hidden = true;
-
-    if (isBlocked(date)) return;
-
-    // Starting a new range.
-    if (!checkIn || (checkIn && checkOut)) {
-      checkIn = date;
-      checkOut = null;
-      render();
-      refreshSummary();
-      return;
-    }
-
-    // Check out on or before check-in restarts the range.
-    if (date <= checkIn) {
-      checkIn = date;
-      checkOut = null;
-      render();
-      refreshSummary();
-      return;
-    }
-
-    var nights = nightList(checkIn, date).length;
-
-    if (nights < MIN_NIGHTS) {
-      showResult('warn', 'The minimum stay is ' + MIN_NIGHTS + ' nights.');
-      return;
-    }
-
-    var blocked = firstBlockedNight(checkIn, date);
-    if (blocked) {
-      showResult('error', 'Those dates are not available — ' + pretty(blocked) +
-        ' is already booked. Please choose another range.');
-      return;
-    }
-
-    checkOut = date;
+  function startSelection(k) {
+    checkIn = k;
+    checkOut = '';
     render();
     refreshSummary();
   }
@@ -207,17 +176,46 @@
     result.textContent = message;
   }
 
-  // --- events ------------------------------------------------------------
+  function pick(k) {
+    result.hidden = true;
+
+    if (!checkIn || (checkIn && checkOut)) {
+      startSelection(k);
+      return;
+    }
+
+    if (k <= checkIn) {
+      startSelection(k);
+      return;
+    }
+
+    if (nightsBetween(checkIn, k) < MIN_NIGHTS) {
+      showResult('warn', 'That stay is shorter than the ' + MIN_NIGHTS + '-night minimum.');
+      return;
+    }
+
+    for (var i = 0; i < nightsBetween(checkIn, k); i++) {
+      if (isUnavailable(isoAfter(checkIn, i))) {
+        startSelection(k);
+        showResult('warn', 'Those dates include a night that is already booked, so we moved your check-in to ' +
+          pretty(k) + '. Please choose a new check-out date.');
+        return;
+      }
+    }
+
+    checkOut = k;
+    render();
+    refreshSummary();
+  }
+
   body.addEventListener('click', function (e) {
-    var cell = e.target.closest('.bbe-cal-cell[data-date]');
-    if (!cell) return;
-    pick(cell.dataset.date);
+    var cell = e.target.closest('.bbe-cal-cell.is-available');
+    if (cell) pick(cell.dataset.date);
   });
 
   document.querySelectorAll('.bbe-cal-nav').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      var dir = btn.dataset.dir === 'prev' ? -1 : 1;
-      view.m += dir;
+      view.m += btn.dataset.dir === 'prev' ? -1 : 1;
       if (view.m < 1) { view.m = 12; view.y--; }
       if (view.m > 12) { view.m = 1; view.y++; }
       render();
@@ -225,9 +223,8 @@
   });
 
   document.getElementById('bbe-clear-dates').addEventListener('click', function () {
-    checkIn = null;
-    checkOut = null;
     result.hidden = true;
+    startSelection('');
     render();
     refreshSummary();
   });
@@ -235,41 +232,13 @@
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     form.hidden = true;
-    document.getElementById('bbe-submit').disabled = true;
     showResult('success', 'Thank you! Your reservation request has been received. ' +
       'We will confirm within 24 hours. Your reference is BBE-20261204-0001.');
   });
 
-  // --- accent switcher (preview-only chrome) ------------------------------
-  var sw = document.getElementById('accent-switch');
-  if (sw) {
-    sw.addEventListener('click', function (e) {
-      var btn = e.target.closest('button[data-accent]');
-      if (!btn) return;
-      sw.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
-      btn.setAttribute('aria-pressed', 'true');
-      var hex = btn.dataset.accent;
-      root.style.setProperty('--bbe-accent', hex);
-      root.style.setProperty('--bbe-accent-ink', shade(hex, -0.22));
-      root.style.setProperty('--bbe-accent-soft', shade(hex, 0.86));
-    });
-  }
-
-  function shade(hex, amount) {
-    hex = hex.replace('#', '');
-    var out = '#';
-    for (var i = 0; i < 3; i++) {
-      var c = parseInt(hex.substr(i * 2, 2), 16);
-      c = amount > 0 ? c + (255 - c) * amount : c * (1 + amount);
-      var v = Math.max(0, Math.min(255, Math.round(c))).toString(16);
-      out += v.length === 1 ? '0' + v : v;
-    }
-    return out;
-  }
-
-  // Pre-select a nice demo range so the first paint shows the filled state.
-  checkIn = '2026-12-09';
-  checkOut = '2026-12-13';
+  // Start with a demo range so the first paint shows the designed state.
+  checkIn = '2026-12-15';
+  checkOut = '2026-12-17';
 
   render();
   refreshSummary();

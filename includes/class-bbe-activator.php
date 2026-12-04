@@ -149,16 +149,8 @@ class BBE_Activator {
             'date_format'              => 'F j, Y',
             'first_day_of_week'        => 0,
             'calendar_start_month'     => 'current',
-            'show_guests_field'        => 1,
-            'show_occasion_field'      => 1,
 
             /* Colours */
-            'color_available'          => '#ffffff',
-            'color_unavailable'        => '#f4f1eb',
-            'color_selected'           => '#1f4e5f',
-            'color_pending'            => '#e8b44a',
-            'color_approved'           => '#2f7d6d',
-            'color_blocked'            => '#b4462f',
             'brand_accent'             => '#1f4e5f',
 
             /* Notifications */
@@ -175,7 +167,6 @@ class BBE_Activator {
             'ical_export_statuses'     => 'approved',
             'ical_horizon_months'      => 24,
             'ical_test_mode'           => 0,
-            'ical_stale_warning'       => 1,
         );
 
         add_option('bbe_settings', $defaults);

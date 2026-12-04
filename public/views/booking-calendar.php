@@ -2,6 +2,9 @@
 /**
  * Frontend: booking calendar + request form.
  *
+ * The layout mirrors the approved design exactly: a bordered card holding the
+ * availability calendar on the left and the reservation form on the right.
+ *
  * @var object|null $property       Resolved suite (null = show selector).
  * @var array       $all_suites     All enabled suites.
  * @var bool        $show_selector
@@ -9,7 +12,6 @@
  * @var int         $month
  * @var array       $availability   Month availability map.
  * @var string      $title
- * @var bool        $stale          Availability may be out of date.
  * @var array       $settings
  *
  * @package Bluebird_Booking
@@ -19,13 +21,13 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-$date_format = !empty($settings['date_format']) ? $settings['date_format'] : 'F j, Y';
 $suite_key   = $property ? $this->plugin->properties->get_public_key($property) : '';
 $month_label = date_i18n('F Y', strtotime(sprintf('%04d-%02d-01', $year, $month)));
 
 $currency   = !empty($settings['currency_symbol']) ? $settings['currency_symbol'] : '$';
 $max_guests = $property ? max(1, intval($property->max_guests)) : 0;
 $rate       = $property ? get_post_meta($property->post_id, BBE_CPT::META_RATE, true) : '';
+$rate       = is_numeric($rate) ? (float) $rate : 0;
 $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
 ?>
 <div class="bbe-booking"
@@ -34,7 +36,8 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
      data-month="<?php echo esc_attr($month); ?>"
      data-min-nights="<?php echo esc_attr($min_nights); ?>"
      data-currency="<?php echo esc_attr($currency); ?>"
-     data-rate="<?php echo esc_attr($rate); ?>">
+     data-rate="<?php echo esc_attr($rate); ?>"
+     data-max-guests="<?php echo esc_attr($max_guests); ?>">
 
     <?php if ($title !== '') : ?>
         <h2 class="bbe-booking-title"><?php echo esc_html($title); ?></h2>
@@ -48,9 +51,6 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                 <?php foreach ($all_suites as $suite) : ?>
                     <option value="<?php echo esc_attr($this->plugin->properties->get_public_key($suite)); ?>">
                         <?php echo esc_html($suite->name); ?>
-                        <?php if (!empty($suite->max_guests)) : ?>
-                            — <?php echo esc_html(sprintf(__('sleeps %d', 'bluebird-booking'), intval($suite->max_guests))); ?>
-                        <?php endif; ?>
                     </option>
                 <?php endforeach; ?>
             </select>
@@ -75,12 +75,6 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
 
     <div class="bbe-booking-shell" <?php echo ($property || $show_selector) ? '' : 'hidden'; ?>>
 
-        <?php if ($stale) : ?>
-            <div class="bbe-notice-inline bbe-notice-warn" role="status">
-                <?php esc_html_e('Availability was updated a little while ago and may be out of date. We will confirm your dates personally.', 'bluebird-booking'); ?>
-            </div>
-        <?php endif; ?>
-
         <div class="bbe-booking-grid">
 
             <!-- ============================ Calendar ============================ -->
@@ -93,7 +87,7 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
 
                     <div class="bbe-cal-controls">
                         <button type="button" class="bbe-link-btn" id="bbe-clear-dates">
-                            <?php esc_html_e('Clear dates', 'bluebird-booking'); ?>
+                            <?php esc_html_e('Clear Dates', 'bluebird-booking'); ?>
                         </button>
                         <button type="button" class="bbe-cal-nav" data-dir="prev" aria-label="<?php esc_attr_e('Previous month', 'bluebird-booking'); ?>">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
@@ -110,10 +104,10 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                     <?php else : ?>
                         <div class="bbe-cal-placeholder"><?php esc_html_e('Select a suite to see availability.', 'bluebird-booking'); ?></div>
                     <?php endif; ?>
-                </div>
 
-                <div class="bbe-cal-loading" id="bbe-cal-loading" hidden>
-                    <span class="bbe-spinner" aria-hidden="true"></span>
+                    <div class="bbe-cal-loading" id="bbe-cal-loading" hidden>
+                        <span class="bbe-spinner" aria-hidden="true"></span>
+                    </div>
                 </div>
 
                 <footer class="bbe-cal-foot">
@@ -142,10 +136,9 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                         <h3 class="bbe-form-title"><?php esc_html_e('Request a Stay', 'bluebird-booking'); ?></h3>
                         <p class="bbe-form-sub"><?php esc_html_e('Owner confirms within 24 hours', 'bluebird-booking'); ?></p>
                     </div>
-                    <?php if ($rate !== '') : ?>
+                    <?php if ($rate > 0) : ?>
                         <div class="bbe-rate">
-                            <strong><?php echo esc_html($currency . $rate); ?></strong>
-                            <span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
+                            <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
                         </div>
                     <?php endif; ?>
                 </header>
@@ -167,9 +160,7 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                     </div>
                 </div>
 
-                <div class="bbe-hint" id="bbe-hint"><?php esc_html_e('Choose your check-in date on the calendar.', 'bluebird-booking'); ?></div>
-
-                <form class="bbe-request-form" id="bbe-request-form" novalidate hidden>
+                <form class="bbe-request-form" id="bbe-request-form" novalidate>
                     <input type="text" name="bbe_hp" class="bbe-hp" tabindex="-1" autocomplete="off" aria-hidden="true">
                     <input type="hidden" name="suite" id="bbe-field-suite" value="<?php echo esc_attr($suite_key); ?>">
                     <input type="hidden" name="check_in" id="bbe-field-in" value="">
@@ -186,7 +177,7 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
                                 <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>
                             </svg>
-                            <input type="email" name="guest_email" autocomplete="email" placeholder="clara@example.com" required>
+                            <input type="email" name="guest_email" autocomplete="email" placeholder="<?php esc_attr_e('clara@example.com', 'bluebird-booking'); ?>" required>
                         </div>
                     </label>
 
@@ -196,38 +187,22 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                             <input type="tel" name="guest_phone" autocomplete="tel" placeholder="(555) 234-8910" required>
                         </label>
 
-                        <?php if (!empty($settings['show_guests_field'])) : ?>
-                            <label class="bbe-input">
-                                <span><?php esc_html_e('Guests', 'bluebird-booking'); ?></span>
-                                <select name="guest_count" id="bbe-guest-count">
-                                    <?php
-                                    $limit = $max_guests > 0 ? $max_guests : 10;
-                                    for ($i = 1; $i <= $limit; $i++) {
-                                        echo '<option value="' . esc_attr($i) . '">' . esc_html($i) . '</option>';
-                                    }
-                                    ?>
-                                </select>
-                            </label>
-                        <?php endif; ?>
-                    </div>
-
-                    <?php if (!empty($settings['show_occasion_field'])) : ?>
                         <label class="bbe-input">
-                            <span><?php esc_html_e('Occasion (optional)', 'bluebird-booking'); ?></span>
-                            <select name="occasion">
-                                <option value=""><?php esc_html_e('Select…', 'bluebird-booking'); ?></option>
-                                <?php foreach (array(
-                                    __('Wedding', 'bluebird-booking'),
-                                    __('Family gathering', 'bluebird-booking'),
-                                    __('Romantic getaway', 'bluebird-booking'),
-                                    __('Business stay', 'bluebird-booking'),
-                                    __('Other', 'bluebird-booking'),
-                                ) as $occasion) : ?>
-                                    <option value="<?php echo esc_attr($occasion); ?>"><?php echo esc_html($occasion); ?></option>
-                                <?php endforeach; ?>
+                            <span><?php esc_html_e('Guests', 'bluebird-booking'); ?></span>
+                            <select name="guest_count" id="bbe-guest-count">
+                                <?php
+                                $limit = $max_guests > 0 ? $max_guests : 12;
+                                for ($i = 1; $i <= $limit; $i++) {
+                                    printf(
+                                        '<option value="%1$d">%2$s</option>',
+                                        $i,
+                                        esc_html(sprintf(_n('%d Guest', '%d Guests', $i, 'bluebird-booking'), $i))
+                                    );
+                                }
+                                ?>
                             </select>
                         </label>
-                    <?php endif; ?>
+                    </div>
 
                     <label class="bbe-input">
                         <span><?php esc_html_e('Arrival notes (optional)', 'bluebird-booking'); ?></span>
