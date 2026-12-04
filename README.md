@@ -1,2 +1,231 @@
-# Simple-Booking-Calendar
-A lightweight, secure, and user-friendly WordPress booking calendar plugin for reservation requests.
+# Bluebird Booking
+
+A self-contained WordPress booking plugin for **Bluebird Estate** — three suites,
+reservation requests, owner approval, and **two-way Airbnb / VRBO calendar sync**.
+
+No paid plugins, no subscriptions, no third-party service. The WordPress site is
+the master calendar.
+
+---
+
+## What it does
+
+| | |
+|---|---|
+| **Suites** | A `Suites` post type. Each suite is separately bookable with its own calendar, rules and iCal connections. |
+| **Booking** | Guests pick dates, submit a request with contact details. No payment taken. |
+| **Approval** | Every request is reviewed in wp-admin — approve, decline, cancel, or add a phone booking manually. |
+| **Blocking** | Block dates for maintenance or owner stays. Blocked dates block everywhere. |
+| **Email** | Branded HTML emails to the owner and the guest, with status-change notifications. |
+| **iCal in** | Airbnb / VRBO export URLs are polled on a schedule; their reservations block dates here. |
+| **iCal out** | Each suite publishes a private `.ics` URL to paste into Airbnb and VRBO. |
+
+---
+
+## The honesty section
+
+iCal sync **reduces** double bookings dramatically. It cannot eliminate them.
+These limits are structural, not fixable:
+
+- **It is not instant.** Airbnb refreshes connected calendars about every
+  **3 hours**; VRBO about **30 minutes**. A booking made here may take up to
+  3 hours to block the Airbnb calendar.
+- **Availability only.** iCal carries dates — never prices, photos, guest
+  details or payments. Those stay in each platform.
+- **Our side is fast, theirs isn't.** This site re-checks imported calendars
+  every 15–30 minutes; you cannot speed up Airbnb's side.
+
+If genuinely real-time sync is ever needed, that requires a paid channel
+manager (typically $50–150/month), because only those get API access.
+
+---
+
+## Requirements
+
+- WordPress 5.8+
+- PHP 7.4+
+- No external libraries
+
+---
+
+## Installation
+
+1. Zip the plugin folder as `bluebird-booking.zip`.
+2. **Plugins → Add New → Upload Plugin**.
+3. Activate.
+4. A **Bluebird Booking** menu appears, plus a **Suites** post type.
+
+> ⚠️ **Only one version of this plugin may exist in `wp-content/plugins/` at a
+> time.** Two copies declare the same classes and the site will fatal error.
+
+---
+
+## Setup, in order
+
+### 1. Add your suites
+
+**Suites → Add Suite**. For each suite:
+
+- **Title** — the suite name ("Blue Sky Suite")
+- **Content / featured image** — shown on the suite page
+- **Booking Details** (side panel) — nightly rate (display only), sleeps,
+  minimum nights, amenities, bookable on/off
+- **Page Attributes → Order** — controls listing order
+
+Saving creates the bookable record automatically.
+
+### 2. Connect import calendars (Airbnb / VRBO → your site)
+
+On the suite editor, under **Calendar Connections → Import calendars**:
+
+1. Get the iCal link:
+   - **Airbnb:** Calendar → Availability → *Connect calendars* → **Export**
+   - **VRBO:** Calendar → *Import/Export* → **Export**
+2. Paste it into a row, label it, leave **enabled** ticked.
+3. **Update** the suite.
+4. Click **Sync now** to pull the first batch immediately.
+
+You can connect more than one calendar per suite — Airbnb, VRBO, Booking.com,
+or any `.ics` feed.
+
+### 3. Connect the export calendar (your site → Airbnb / VRBO)
+
+Copy the **Export calendar** URL on the same screen and paste it into:
+
+- Airbnb → Calendar → *Connect calendars* → **Import Calendar**
+- VRBO → Calendar → *Import/Export* → **Import**
+
+Bookings **approved** in wp-admin now block those dates on both platforms.
+Pending requests do not, by default — see *Sync & Settings* to change that.
+
+### 4. Put the calendar on the site
+
+```
+[bluebird_booking suite="blue-sky-suite"]
+```
+
+- `suite` — the suite's slug (leave it out for a suite selector)
+- `title` — optional heading override
+- `selector="1"` — force a "Choose your suite" dropdown
+
+Works with the block editor and Elementor's **Shortcode** widget.
+
+### 5. Make the sync reliable
+
+WordPress only runs scheduled tasks when someone visits the site, so on a quiet
+site the sync can fall hours behind. Pick one:
+
+**A. Server cron (best)** — disable WP-Cron and add a real cron job:
+
+```php
+// wp-config.php
+define('DISABLE_WP_CRON', true);
+```
+
+```bash
+*/15 * * * * wget -q -O - https://yoursite.com/wp-cron.php?doing_wp_cron >/dev/null 2>&1
+```
+
+**B. Free external scheduler** — point cron-job.org (or similar) at
+`https://yoursite.com/wp-cron.php?doing_wp_cron` every 15 minutes.
+
+**C. Nothing** — it still works, just less promptly. *Sync & Settings →
+Calendar sync health* warns you when runs are overdue.
+
+---
+
+## Day-to-day
+
+| Task | Where |
+|---|---|
+| Review new requests | **Booking requests** (pending badge in the header) |
+| Approve / decline | Row buttons, or the details modal |
+| Add a phone booking | **Calendar → Create booking** |
+| Block dates | **Calendar → Block dates**, or click a day |
+| See what came from Airbnb | **Blocked Dates** — imported rows are tagged |
+| Check sync is healthy | **Sync & Settings** |
+| Remove test data | Suite editor → **Remove imported dates** |
+
+---
+
+## Development
+
+### Tests
+
+```bash
+php tests/run-tests.php        # parser, export feed, SSRF guard, scheduling
+php tests/run-sync-tests.php   # reconciliation, deletion safety, locks
+```
+
+Both suites run without a WordPress install — `tests/bootstrap.php` provides
+minimal stubs. 83 assertions currently.
+
+### Design preview
+
+```bash
+python3 -m http.server 8080
+# open http://localhost:8080/tests/preview/
+```
+
+### Rebranding
+
+Edit the block at the top of `bluebird-booking.php`:
+
+```php
+define('BBE_BRAND', 'Bluebird Booking');   // safe to change any time
+define('BBE_REF_PREFIX', 'BBE');           // new refs only
+define('BBE_TABLE_PREFIX', 'bbe_');        // MUST be set before activation
+```
+
+Changing `BBE_TABLE_PREFIX` after activation orphans all bookings.
+
+---
+
+## Data model
+
+```
+wp_bbe_properties     id, post_id, name, slug, token, max_guests, min_nights, enabled
+wp_bbe_bookings       id, property_id, booking_reference, guest_*, check_in, check_out,
+                      status, source, occasion, ...
+wp_bbe_blocked_dates  id, property_id, start_date, end_date, reason,
+                      source ('manual' | 'ical:<feed>'), external_uid, external_sequence
+```
+
+Content lives in the CPT; bookings and dates live in tables. Availability is
+always scoped by `property_id` — an Airbnb booking on one suite never blocks
+another.
+
+**Overlap rule:** ranges are half-open, `A < D AND C < B`. That is what allows
+back-to-back stays (one guest checks out the morning the next checks in).
+
+---
+
+## Safety rails
+
+These are why the sync can be trusted with a real calendar:
+
+- **First sync is insert-only** — a new feed can never delete anything.
+- **Shrink protection** — if a feed suddenly returns under 50% of its stored
+  events, deletions are skipped and you get a warning. A broken or parked feed
+  cannot wipe your availability.
+- **Errors never delete** — HTTP failures, timeouts and non-calendar bodies
+  leave stored dates untouched.
+- **Locked runs** — overlapping cron runs cannot corrupt data.
+- **UID matching** — cancellations release dates; modifications update in place.
+- **Imported ≠ manual** — *Remove imported dates* never touches your own blocks
+  or real bookings.
+- **Test mode** — the export URL returns an empty calendar, so staging data can
+  never block a live listing.
+
+---
+
+## Uninstall
+
+Deleting the plugin from wp-admin removes its tables, options, scheduled events
+and suite posts. Deactivation alone removes nothing.
+
+---
+
+## Licence
+
+GPL v2 or later.

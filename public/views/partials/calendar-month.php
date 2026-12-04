@@ -1,100 +1,118 @@
 <?php
 /**
- * Frontend: Calendar month partial.
+ * Frontend: calendar month grid.
+ *
+ * @var int   $year
+ * @var int   $month
+ * @var array $availability
+ * @var array $settings
+ *
+ * @package Bluebird_Booking
  */
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
-if (!isset($year)) { $year = intval(current_time('Y')); }
-if (!isset($month)) { $month = intval(current_time('m')); }
-if (!isset($availability)) { $availability = $this->plugin->availability->get_month_availability($year, $month); }
+if (!isset($year))  { $year = intval(current_time('Y')); }
+if (!isset($month)) { $month = intval(current_time('n')); }
 
-$settings = get_option('sbc_settings');
-$first_day_of_week = intval($settings['first_day_of_week'] ?? 0);
-
-$day_names = array(
-    __('Sun', 'simple-booking-calendar'),
-    __('Mon', 'simple-booking-calendar'),
-    __('Tue', 'simple-booking-calendar'),
-    __('Wed', 'simple-booking-calendar'),
-    __('Thu', 'simple-booking-calendar'),
-    __('Fri', 'simple-booking-calendar'),
-    __('Sat', 'simple-booking-calendar'),
-);
-
-$ordered_days = array();
-for ($i = 0; $i < 7; $i++) {
-    $ordered_days[] = $day_names[($first_day_of_week + $i) % 7];
+if (!isset($settings)) {
+    $settings = get_option('bbe_settings', array());
 }
 
-$first_day_ts = strtotime("$year-$month-01");
-$total_days = intval(date('t', $first_day_ts));
-$start_wday = intval(date('w', $first_day_ts));
-$leading_blanks = ($start_wday - $first_day_of_week + 7) % 7;
+$first_day_of_week = intval(isset($settings['first_day_of_week']) ? $settings['first_day_of_week'] : 0);
+$day_names = array(
+    __('S', 'bluebird-booking'),
+    __('M', 'bluebird-booking'),
+    __('T', 'bluebird-booking'),
+    __('W', 'bluebird-booking'),
+    __('T', 'bluebird-booking'),
+    __('F', 'bluebird-booking'),
+    __('S', 'bluebird-booking'),
+);
 
-$today = current_time('Y-m-d');
+$ordered = array();
+for ($i = 0; $i < 7; $i++) {
+    $ordered[] = $day_names[($first_day_of_week + $i) % 7];
+}
+
+$first_ts       = strtotime(sprintf('%04d-%02d-01 00:00:00', $year, $month));
+$total_days     = intval(gmdate('t', $first_ts));
+$start_wday     = intval(gmdate('w', $first_ts));
+$leading_blanks = ($start_wday - $first_day_of_week + 7) % 7;
+$today          = current_time('Y-m-d');
 ?>
-<table class="sbc-cal-grid" role="grid">
+<table class="bbe-calendar" role="grid">
     <thead>
         <tr>
-            <?php foreach ($ordered_days as $d) : ?>
-                <th scope="col"><?php echo esc_html($d); ?></th>
+            <?php foreach ($ordered as $index => $label) : ?>
+                <th scope="col" aria-label="<?php echo esc_attr(date_i18n('l', strtotime('next sunday +' . $index . ' days'))); ?>"><?php echo esc_html($label); ?></th>
             <?php endforeach; ?>
         </tr>
     </thead>
     <tbody>
         <?php
-        $day_count = 0;
-        $total_cells = $leading_blanks + $total_days;
-        $rows = ceil($total_cells / 7);
+        $cells = array();
+        for ($i = 0; $i < $leading_blanks; $i++) {
+            $cells[] = '<td class="bbe-cal-cell is-empty"></td>';
+        }
 
-        for ($r = 0; $r < $rows; $r++) : ?>
-            <tr>
-            <?php for ($c = 0; $c < 7; $c++) :
-                $cell_idx = $r * 7 + $c;
-                if ($cell_idx < $leading_blanks) : ?>
-                    <td class="sbc-cal-day sbc-day-empty"></td>
-                <?php elseif ($day_count < $total_days) :
-                    $day_count++;
-                    $date = sprintf('%04d-%02d-%02d', $year, $month, $day_count);
-                    $info = $availability[$date];
+        for ($day = 1; $day <= $total_days; $day++) {
+            $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
+            $info = isset($availability[$date]) ? $availability[$date] : array('status' => 'available', 'available' => true, 'past' => false);
 
-                    $classes = array('sbc-cal-day');
-                    if ($info['past'] || $info['status'] === 'past') {
-                        $classes[] = 'sbc-day-past';
-                    } else {
-                        switch ($info['status']) {
-                            case 'available':
-                                $classes[] = 'sbc-day-available';
-                                $classes[] = 'sbc-selectable';
-                                break;
-                            case 'pending':
-                                $classes[] = 'sbc-day-pending';
-                                break;
-                            case 'approved':
-                                $classes[] = 'sbc-day-approved';
-                                break;
-                            case 'blocked':
-                                $classes[] = 'sbc-day-blocked';
-                                break;
-                            case 'unavailable':
-                                $classes[] = 'sbc-day-unavailable';
-                                break;
-                        }
-                    }
-                    if ($date === $today) {
-                        $classes[] = 'sbc-day-today';
-                    }
-                ?>
-                    <td class="<?php echo esc_attr(implode(' ', $classes)); ?>" data-date="<?php echo esc_attr($date); ?>">
-                        <span class="sbc-day-num"><?php echo esc_html($day_count); ?></span>
-                    </td>
-                <?php else : ?>
-                    <td class="sbc-cal-day sbc-day-empty"></td>
-                <?php endif; ?>
-            <?php endfor; ?>
-            </tr>
-        <?php endfor; ?>
+            $classes = array('bbe-cal-cell');
+
+            switch ($info['status']) {
+                case 'available':
+                    $classes[] = 'is-available';
+                    break;
+                case 'approved':
+                    $classes[] = 'is-booked';
+                    break;
+                case 'pending':
+                    $classes[] = 'is-pending';
+                    break;
+                case 'blocked':
+                    $classes[] = 'is-blocked';
+                    break;
+                case 'past':
+                    $classes[] = 'is-past';
+                    break;
+                default:
+                    $classes[] = 'is-blocked';
+            }
+
+            if ($date === $today) {
+                $classes[] = 'is-today';
+            }
+
+            $is_selectable = ($info['status'] === 'available');
+
+            $question = $info['status'] === 'available'
+                ? sprintf(__('Book %s', 'bluebird-booking'), date_i18n('F j, Y', strtotime($date)))
+                : sprintf(__('%s unavailable', 'bluebird-booking'), date_i18n('F j, Y', strtotime($date)));
+
+            $cells[] = '<td class="' . esc_attr(implode(' ', $classes)) . '"'
+                . ' data-date="' . esc_attr($date) . '"'
+                . ($is_selectable ? ' tabindex="0" role="gridcell"' : ' role="gridcell" aria-disabled="true"')
+                . ' aria-label="' . esc_attr($question) . '">'
+                . '<span class="bbe-day">' . esc_html($day) . '</span>'
+                . '</td>';
+
+            if (count($cells) === 7) {
+                echo '<tr>' . implode('', $cells) . '</tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+                $cells = array();
+            }
+        }
+
+        if (!empty($cells)) {
+            while (count($cells) < 7) {
+                $cells[] = '<td class="bbe-cal-cell is-empty"></td>';
+            }
+            echo '<tr>' . implode('', $cells) . '</tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+        }
+        ?>
     </tbody>
 </table>

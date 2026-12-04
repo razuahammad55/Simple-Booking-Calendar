@@ -2,14 +2,14 @@
 /**
  * Plugin deactivator class.
  *
- * @package Simple_Booking_Calendar
+ * @package Bluebird_Booking
  */
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-class SBC_Deactivator {
+class BBE_Deactivator {
 
     /**
      * Deactivate the plugin.
