@@ -131,23 +131,6 @@ class BBE_Ical_Sync {
     }
 
     /**
-     * Data is stale enough that the booking form should show a warning.
-     */
-    public function is_stale() {
-        $settings = get_option('bbe_settings', array());
-        if (empty($settings['ical_stale_warning'])) {
-            return false;
-        }
-
-        $health = $this->get_health();
-        if (!$health['last_success']) {
-            return false; // Never synced: nothing to be stale against.
-        }
-
-        return (time() - $health['last_success']) > ($health['interval'] * 2 * MINUTE_IN_SECONDS);
-    }
-
-    /**
      * Sync every enabled feed on every suite.
      *
      * @return array Summary.

@@ -217,11 +217,18 @@ class BBE_Database {
 
         $placeholders = implode(',', array_fill(0, count($exclude_statuses), '%s'));
 
+        // Half-open by default (A < D AND C < B) so touching ranges are fine.
+        // With turnover disabled, touching ranges also conflict, which is the
+        // closed interval form (A <= D AND C >= B).
+        $turnover = $this->allows_turnover();
+        $op_end   = $turnover ? '<' : '<=';
+        $op_start = $turnover ? '>' : '>=';
+
         $sql = "SELECT * FROM {$this->bookings_table}
                 WHERE property_id = %d
                 AND status NOT IN ($placeholders)
-                AND check_in < %s
-                AND check_out > %s";
+                AND check_in $op_end %s
+                AND check_out $op_start %s";
 
         $values   = array(intval($property_id));
         $values   = array_merge($values, $exclude_statuses);
@@ -257,17 +264,42 @@ class BBE_Database {
     }
 
     /**
+     * Does this install allow same-day turnover?
+     *
+     * On  (default): one guest's check-out day may be the next guest's
+     *                check-in day — ranges are half-open, so a stay ending on
+     *                the 7th and a stay starting on the 7th do not conflict.
+     * Off:          the suite needs a clear day between stays, so a range that
+     *                merely touches another is treated as a conflict.
+     *
+     * @return bool
+     */
+    public function allows_turnover() {
+        $settings = get_option('bbe_settings', array());
+
+        if (isset($settings['same_day_turnover'])) {
+            return (bool) $settings['same_day_turnover'];
+        }
+
+        return true;
+    }
+
+    /**
      * Blocked-date rows that overlap a property + range.
      */
     public function get_overlapping_blocked_dates($property_id, $start_date, $end_date) {
         global $wpdb;
 
+        $turnover = $this->allows_turnover();
+        $op_end   = $turnover ? '<' : '<=';
+        $op_start = $turnover ? '>' : '>=';
+
         return $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT * FROM {$this->blocked_table}
                  WHERE property_id = %d
-                 AND start_date < %s
-                 AND end_date > %s",
+                 AND start_date $op_end %s
+                 AND end_date $op_start %s",
                 intval($property_id),
                 $end_date,
                 $start_date

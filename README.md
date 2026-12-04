@@ -153,12 +153,31 @@ Calendar sync health* warns you when runs are overdue.
 ### Tests
 
 ```bash
-php tests/run-tests.php        # parser, export feed, SSRF guard, scheduling
-php tests/run-sync-tests.php   # reconciliation, deletion safety, locks
+php tests/run-availability-tests.php   # booking rules: overlap, turnover, bad input
+php tests/run-tests.php                # parser, export feed, SSRF guard, scheduling
+php tests/run-sync-tests.php           # reconciliation, deletion safety, locks
 ```
 
-Both suites run without a WordPress install — `tests/bootstrap.php` provides
-minimal stubs. 83 assertions currently.
+All three run without a WordPress install — `tests/bootstrap.php` provides
+minimal stubs. 123 assertions currently (27 + 66 + 30).
+
+### How availability is decided
+
+`BBE_Availability::is_range_available()` is the single gate, used by the date
+checker, the booking creator and the admin. It:
+
+1. **Fails closed.** A malformed date, a backwards range or a zero-night range
+   is reported as unavailable, never bookable.
+2. **Walks the nights.** A stay occupies `[check-in, check-out)`, so a booking
+   ending on your arrival day and one starting on your departure day are both
+   fine. Comparison is night by night, so a corrupt row cannot open a hole.
+3. **Respects the turnover setting.** With same-day turnover off, touching
+   ranges conflict and the suite needs a clear day between stays.
+
+Rates are read from the suite's own **Nightly rate** field
+(`BBE_CPT::META_RATE`). The badge, the summary total and the server-side
+`calculate_total()` all resolve through `get_nightly_rate()`, so they can never
+disagree.
 
 ### Design preview
 
@@ -172,12 +191,64 @@ python3 -m http.server 8080
 Edit the block at the top of `bluebird-booking.php`:
 
 ```php
-define('BBE_BRAND', 'Bluebird Booking');   // safe to change any time
-define('BBE_REF_PREFIX', 'BBE');           // new refs only
-define('BBE_TABLE_PREFIX', 'bbe_');        // MUST be set before activation
+define('BBE_BRAND', 'Bluebird Booking');            // safe to change any time
+define('BBE_REF_PREFIX', 'BBE');                    // new refs only
+define('BBE_TABLE_PREFIX', 'bbe_');                 // MUST be set before activation
+define('BBE_SUITE_LABEL_SINGULAR', 'Suite');        // admin menu wording
+define('BBE_SUITE_LABEL_PLURAL', 'Suites');
+define('BBE_SUITE_SLUG', 'suites');                 // public URL base
 ```
 
-Changing `BBE_TABLE_PREFIX` after activation orphans all bookings.
+`BBE_TABLE_PREFIX` after activation orphans all bookings. `BBE_SUITE_SLUG`
+rebuilds rewrite rules automatically the next time WordPress loads, but visit
+**Settings → Permalinks** once if old URLs 404.
+
+---
+
+## Placing the calendar
+
+The widget works in three ways, and all three share one view
+(`public/views/booking-calendar.php`):
+
+1. **Automatic** — on any Suite page the calendar is appended to the content
+   automatically (Settings → *Append calendar to suite pages*). No template
+   work at all.
+2. **Shortcode** — `[bluebird_booking]` with no attributes. It resolves the
+   suite from the page being viewed, so **one shared `single-bbe_suite.php`
+   template is enough** for every suite.
+3. **Pinned** — `[bluebird_booking suite="the-perch"]` forces a specific suite,
+   and `[bluebird_booking selector="1"]` shows a suite dropdown on a shared
+   "Book" page.
+
+Every page keeps its own availability: the widget only ever reads the suite it
+resolves to.
+
+### A single template for all suites
+
+Create `single-bbe_suite.php` in your theme (or a child theme):
+
+```php
+<?php get_header(); ?>
+
+<main class="bbe-suite-single">
+    <?php while (have_posts()) : the_post(); ?>
+        <article <?php post_class(); ?>>
+            <h1><?php the_title(); ?></h1>
+            <?php if (has_post_thumbnail()) : ?>
+                <div class="bbe-suite-hero"><?php the_post_thumbnail('large'); ?></div>
+            <?php endif; ?>
+            <?php the_content(); ?>
+        </article>
+    <?php endwhile; ?>
+</main>
+
+<?php get_footer(); ?>
+```
+
+You do not even need the shortcode in it: with *Append calendar to suite pages*
+on, the calendar is added after `the_content()`. If you would rather place it
+yourself, add `echo do_shortcode('[bluebird_booking]');` where you want it — the
+plugin sees the shortcode and stops appending, so it never renders twice.
 
 ---
 

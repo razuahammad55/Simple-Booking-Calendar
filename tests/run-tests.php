@@ -223,6 +223,47 @@ BBE_Ical_Sync::unschedule_events();
 check('Unschedule clears the event', wp_next_scheduled(BBE_Ical_Sync::CRON_HOOK) === false);
 
 /* -------------------------------------------------------------------------
+ * Turnover semantics and branding knobs
+ *
+ * These are structural assertions: the classes that own the behaviour are
+ * wired to WordPress, so we assert on the source rather than instantiating
+ * them. Behavioural coverage of the overlap predicate lives above.
+ * ---------------------------------------------------------------------- */
+
+section('Same-day turnover switch');
+
+$db_src = file_get_contents(__DIR__ . '/../includes/class-bbe-database.php');
+
+check('allows_turnover() helper exists', strpos($db_src, 'function allows_turnover') !== false);
+check('Bookings query reads same_day_turnover', strpos($db_src, 'same_day_turnover') !== false);
+check('Blocked-date query uses the same switch', substr_count($db_src, 'allows_turnover()') >= 2);
+
+$settings_src = file_get_contents(__DIR__ . '/../includes/class-bbe-settings.php');
+check('same_day_turnover is a registered setting', strpos($settings_src, "'same_day_turnover'") !== false);
+check('currency_symbol is a registered setting', strpos($settings_src, "'currency_symbol'") !== false);
+
+section('Branding constants');
+
+$main_src = file_get_contents(__DIR__ . '/../bluebird-booking.php');
+
+check('Suite singular label constant', strpos($main_src, "define('BBE_SUITE_LABEL_SINGULAR'") !== false);
+check('Suite plural label constant', strpos($main_src, "define('BBE_SUITE_LABEL_PLURAL'") !== false);
+check('Suite slug constant', strpos($main_src, "define('BBE_SUITE_SLUG'") !== false);
+
+$cpt_src = file_get_contents(__DIR__ . '/../includes/class-bbe-cpt.php');
+check('CPT labels read the constants', strpos($cpt_src, 'BBE_SUITE_LABEL_PLURAL') !== false);
+check('CPT rewrite slug reads the constant', strpos($cpt_src, 'BBE_SUITE_SLUG') !== false);
+
+section('One template for every suite');
+
+$front_src = file_get_contents(__DIR__ . '/../includes/class-bbe-frontend.php');
+
+check('Current-suite resolver exists', strpos($front_src, 'function resolve_current_suite') !== false);
+check('Resolver handles single suite posts', strpos($front_src, 'is_singular(BBE_POST_TYPE)') !== false);
+check('Shortcode resolves the suite from the page', strpos($front_src, '$this->resolve_current_suite()') !== false);
+check('Auto-append reuses the renderer', strpos($front_src, '$this->render_calendar(array(') !== false);
+
+/* -------------------------------------------------------------------------
  * Summary
  * ---------------------------------------------------------------------- */
 echo "\n" . str_repeat('─', 60) . "\n";

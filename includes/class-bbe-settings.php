@@ -48,18 +48,12 @@ class BBE_Settings {
             'max_stay_nights'          => 30,
             'pending_expiration_hours' => 48,
             'pending_blocks_dates'     => 1,
+            'same_day_turnover'        => 1,
+            'currency_symbol'          => '$',
             'auto_append_calendar'     => 1,
             'date_format'              => 'F j, Y',
             'first_day_of_week'        => 0,
             'calendar_start_month'     => 'current',
-            'show_guests_field'        => 1,
-            'show_occasion_field'      => 1,
-            'color_available'          => '#ffffff',
-            'color_unavailable'        => '#f4f1eb',
-            'color_selected'           => '#1f4e5f',
-            'color_pending'            => '#e8b44a',
-            'color_approved'           => '#2f7d6d',
-            'color_blocked'            => '#b4462f',
             'brand_accent'             => '#1f4e5f',
             'enable_admin_notifications'  => 1,
             'enable_guest_notifications'  => 1,
@@ -77,7 +71,6 @@ class BBE_Settings {
             'ical_export_statuses'     => 'approved',
             'ical_horizon_months'      => 24,
             'ical_test_mode'           => 0,
-            'ical_stale_warning'       => 1,
         );
     }
 
@@ -105,6 +98,13 @@ class BBE_Settings {
                 case 'admin_email':
                 case 'email_sender_address':
                     $sanitized[$key] = sanitize_email($value);
+                    break;
+
+                case 'currency_symbol':
+                    $sanitized[$key] = sanitize_text_field($value);
+                    if ($sanitized[$key] === '') {
+                        $sanitized[$key] = $default_value;
+                    }
                     break;
 
                 case 'calendar_title':
@@ -144,12 +144,6 @@ class BBE_Settings {
                     $sanitized[$key] = in_array($value, array('approved', 'approved_pending', 'pending'), true) ? $value : 'approved';
                     break;
 
-                case 'color_available':
-                case 'color_unavailable':
-                case 'color_selected':
-                case 'color_pending':
-                case 'color_approved':
-                case 'color_blocked':
                 case 'brand_accent':
                     $hex = sanitize_hex_color($value);
                     $sanitized[$key] = $hex ? $hex : $default_value;
@@ -184,16 +178,14 @@ class BBE_Settings {
     public function checkbox_keys() {
         return array(
             'pending_blocks_dates',
+            'same_day_turnover',
             'auto_append_calendar',
-            'show_guests_field',
-            'show_occasion_field',
             'enable_admin_notifications',
             'enable_guest_notifications',
             'enable_status_notifications',
             'ical_export_enabled',
             'ical_sync_enabled',
             'ical_test_mode',
-            'ical_stale_warning',
         );
     }
 

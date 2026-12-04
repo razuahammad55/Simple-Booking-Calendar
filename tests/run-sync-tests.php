@@ -247,21 +247,16 @@ check('Lock released after a normal run', get_transient(BBE_Ical_Sync::LOCK) ===
  * ---------------------------------------------------------------------- */
 section('Sync health');
 
-update_option('bbe_settings', array(
-    'ical_sync_interval' => 30,
-    'ical_stale_warning' => 1,
-));
+update_option('bbe_settings', array('ical_sync_interval' => 30));
+update_option('bbe_ical_last_run', date('Y-m-d H:i:s', time() - 7200), false);
+$health = $sync->get_health();
+check('Overdue run is reported as overdue', $health['overdue'] === true);
 
-update_option('bbe_ical_last_success', date('Y-m-d H:i:s', time() - 7200), false);
-check('Stale data detected after 2 intervals', $sync->is_stale() === true);
+update_option('bbe_ical_last_run', date('Y-m-d H:i:s', time() - 60), false);
+$health = $sync->get_health();
+check('A recent run is not overdue', $health['overdue'] === false);
 
 update_option('bbe_ical_last_success', date('Y-m-d H:i:s', time() - 60), false);
-check('Fresh data is not flagged', $sync->is_stale() === false);
-
-update_option('bbe_settings', array('ical_sync_interval' => 30, 'ical_stale_warning' => 0));
-update_option('bbe_ical_last_success', date('Y-m-d H:i:s', time() - 7200), false);
-check('Warning can be disabled', $sync->is_stale() === false);
-
 $health = $sync->get_health();
 check('Health exposes the interval', $health['interval'] === 30);
 check('Health exposes a last-success timestamp', $health['last_success'] > 0);
