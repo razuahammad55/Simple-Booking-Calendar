@@ -16,6 +16,7 @@ class BBE_Frontend {
 
     /** Whether assets were needed on this request. */
     private $assets_needed = false;
+    private $brand_css_done = false;
 
     const RATE_LIMIT_WINDOW = 60;
     const RATE_LIMIT_MAX    = 5;
@@ -68,9 +69,78 @@ class BBE_Frontend {
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
                 'submitting'      => __('Sending request…', 'bluebird-booking'),
                 'selectSuite'     => __('Please choose a suite.', 'bluebird-booking'),
+                'rangeBlocked'    => __('Those dates are not available — the stay cannot cross a night that is already booked. Please choose different dates.', 'bluebird-booking'),
+                'clearDates'      => __('Clear dates', 'bluebird-booking'),
+                'total'           => __('Total', 'bluebird-booking'),
                 'requestSent'     => __('Request sent', 'bluebird-booking'),
             ),
         ));
+    }
+
+    /**
+     * Print the theme variables that come from Settings, once per page.
+     *
+     * The stylesheet ships with sane defaults; this overrides just the accent
+     * so an owner can recolour the widget without touching code.
+     */
+    private function print_brand_css() {
+        if ($this->brand_css_done) {
+            return;
+        }
+
+        $this->brand_css_done = true;
+
+        $settings = $this->plugin->settings->get_all();
+        $accent   = !empty($settings['brand_accent']) ? $settings['brand_accent'] : '#1f4e5f';
+
+        if (!preg_match('/^#([a-f0-9]{3}|[a-f0-9]{6})$/i', $accent)) {
+            return;
+        }
+
+        $ink      = $this->shade($accent, -0.22);
+        $soft     = $this->shade($accent, 0.86);
+
+        $css = sprintf(
+            '.bbe-booking{--bbe-accent:%1$s;--bbe-accent-ink:%2$s;--bbe-accent-soft:%3$s}',
+            $accent,
+            $ink,
+            $soft
+        );
+
+        // Printed inline next to the widget: the shortcode usually runs after
+        // wp_head, so wp_add_inline_style() would be too late to be output.
+        echo '<style id="bbe-brand-css">' . esc_html($css) . '</style>' . "\n";
+    }
+
+    /**
+     * Lighten (positive) or darken (negative) a hex colour.
+     *
+     * @param string $hex
+     * @param float  $amount -1 … 1
+     * @return string
+     */
+    private function shade($hex, $amount) {
+        $hex = ltrim($hex, '#');
+
+        if (strlen($hex) === 3) {
+            $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        }
+
+        $out = '#';
+
+        for ($i = 0; $i < 3; $i++) {
+            $channel = hexdec(substr($hex, $i * 2, 2));
+
+            if ($amount > 0) {
+                $channel = $channel + (255 - $channel) * $amount;
+            } else {
+                $channel = $channel * (1 + $amount);
+            }
+
+            $out .= str_pad(dechex((int) round(max(0, min(255, $channel)))), 2, '0', STR_PAD_LEFT);
+        }
+
+        return $out;
     }
 
     /**
@@ -84,6 +154,52 @@ class BBE_Frontend {
         }
 
         return $content;
+    }
+
+    /**
+     * Which suite is being viewed right now?
+     *
+     * Resolution order, so one template works everywhere:
+     *  1. The singular suite post being displayed (single template case).
+     *  2. The current page if it is itself a suite's linked page.
+     *  3. `?suite=` in the query string (useful on a shared "book" page).
+     *
+     * @return object|null
+     */
+    public function resolve_current_suite() {
+        $post_id = 0;
+
+        if (is_singular(BBE_POST_TYPE)) {
+            $post_id = get_the_ID();
+        } elseif (is_singular()) {
+            $post_id = get_the_ID();
+
+            // A normal page: let it opt into a suite with a page meta field.
+            $linked = get_post_meta($post_id, '_bbe_suite_id', true);
+            if ($linked) {
+                $property = $this->plugin->properties->get(intval($linked));
+                if ($property) {
+                    return $property;
+                }
+            }
+        }
+
+        if ($post_id) {
+            $property = $this->plugin->properties->get_by_post_id($post_id);
+            if ($property) {
+                return $property;
+            }
+        }
+
+        // Fall back to a query argument so a single shared booking page works.
+        if (isset($_GET['suite'])) {
+            $property = $this->plugin->properties->get_by_slug(sanitize_title(wp_unslash($_GET['suite'])));
+            if ($property) {
+                return $property;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -113,7 +229,7 @@ class BBE_Frontend {
             return $content;
         }
 
-        return $content . $this->render_shortcode(array(
+        return $content . $this->render_calendar(array(
             'suite' => $this->plugin->properties->get_public_key($property),
             'title' => __('Check availability', 'bluebird-booking'),
         ));
@@ -123,31 +239,50 @@ class BBE_Frontend {
      * Render the calendar.
      *
      * Attributes:
-     *  - suite   : slug or ID of a suite (single-suite mode)
-     *  - suites  : comma separated slugs for an "entire estate" style booking
-     *  - title   : override the heading
-     *  - selector: "1" to show a suite dropdown (default when no suite given)
+     *  - suite    : slug or ID of a suite (single-suite mode)
+     *  - title    : override the heading
+     *  - selector : "1" to force a suite dropdown
+     *  - auto     : "1" (default) to resolve the suite from the current post
+     *               when no suite attribute is given. This is what makes one
+     *               shared template work for every suite page.
      */
     public function render_shortcode($atts) {
+        return $this->render_calendar($atts);
+    }
+
+    /**
+     * Build the widget markup. Shared by the shortcode and auto-append.
+     *
+     * @param array $atts
+     * @return string
+     */
+    public function render_calendar($atts = array()) {
         $this->assets_needed = true;
         wp_enqueue_style('bbe-frontend');
         wp_enqueue_script('bbe-frontend');
+        $this->print_brand_css();
 
         $settings = $this->plugin->settings->get_all();
 
         $atts = shortcode_atts(array(
             'suite'    => '',
-            'suites'   => '',
             'title'    => '',
             'selector' => '',
+            'auto'     => '1',
         ), $atts, 'bluebird_booking');
 
         $property = null;
 
         if ($atts['suite'] !== '') {
             $property = $this->plugin->properties->resolve($atts['suite']);
-        } elseif ($atts['suites'] === '' && $atts['selector'] !== '0') {
-            // No suite specified: fall back to the only enabled suite, or a selector.
+        } elseif ($atts['auto'] !== '0') {
+            // One shared template for every suite: work out which suite is
+            // currently being viewed and render that one.
+            $property = $this->resolve_current_suite();
+        }
+
+        if (!$property && $atts['suite'] === '' && $atts['selector'] !== '0') {
+            // No suite on this page: fall back to the only enabled suite.
             $all = $this->plugin->properties->get_all(true);
             if (count($all) === 1) {
                 $property = $all[0];

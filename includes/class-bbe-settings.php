@@ -48,6 +48,8 @@ class BBE_Settings {
             'max_stay_nights'          => 30,
             'pending_expiration_hours' => 48,
             'pending_blocks_dates'     => 1,
+            'same_day_turnover'        => 1,
+            'currency_symbol'          => '$',
             'auto_append_calendar'     => 1,
             'date_format'              => 'F j, Y',
             'first_day_of_week'        => 0,
@@ -105,6 +107,13 @@ class BBE_Settings {
                 case 'admin_email':
                 case 'email_sender_address':
                     $sanitized[$key] = sanitize_email($value);
+                    break;
+
+                case 'currency_symbol':
+                    $sanitized[$key] = sanitize_text_field($value);
+                    if ($sanitized[$key] === '') {
+                        $sanitized[$key] = $default_value;
+                    }
                     break;
 
                 case 'calendar_title':
@@ -184,6 +193,7 @@ class BBE_Settings {
     public function checkbox_keys() {
         return array(
             'pending_blocks_dates',
+            'same_day_turnover',
             'auto_append_calendar',
             'show_guests_field',
             'show_occasion_field',

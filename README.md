@@ -158,7 +158,7 @@ php tests/run-sync-tests.php   # reconciliation, deletion safety, locks
 ```
 
 Both suites run without a WordPress install — `tests/bootstrap.php` provides
-minimal stubs. 83 assertions currently.
+minimal stubs. 97 assertions currently (66 + 31).
 
 ### Design preview
 
@@ -172,12 +172,64 @@ python3 -m http.server 8080
 Edit the block at the top of `bluebird-booking.php`:
 
 ```php
-define('BBE_BRAND', 'Bluebird Booking');   // safe to change any time
-define('BBE_REF_PREFIX', 'BBE');           // new refs only
-define('BBE_TABLE_PREFIX', 'bbe_');        // MUST be set before activation
+define('BBE_BRAND', 'Bluebird Booking');            // safe to change any time
+define('BBE_REF_PREFIX', 'BBE');                    // new refs only
+define('BBE_TABLE_PREFIX', 'bbe_');                 // MUST be set before activation
+define('BBE_SUITE_LABEL_SINGULAR', 'Suite');        // admin menu wording
+define('BBE_SUITE_LABEL_PLURAL', 'Suites');
+define('BBE_SUITE_SLUG', 'suites');                 // public URL base
 ```
 
-Changing `BBE_TABLE_PREFIX` after activation orphans all bookings.
+`BBE_TABLE_PREFIX` after activation orphans all bookings. `BBE_SUITE_SLUG`
+rebuilds rewrite rules automatically the next time WordPress loads, but visit
+**Settings → Permalinks** once if old URLs 404.
+
+---
+
+## Placing the calendar
+
+The widget works in three ways, and all three share one view
+(`public/views/booking-calendar.php`):
+
+1. **Automatic** — on any Suite page the calendar is appended to the content
+   automatically (Settings → *Append calendar to suite pages*). No template
+   work at all.
+2. **Shortcode** — `[bluebird_booking]` with no attributes. It resolves the
+   suite from the page being viewed, so **one shared `single-bbe_suite.php`
+   template is enough** for every suite.
+3. **Pinned** — `[bluebird_booking suite="the-perch"]` forces a specific suite,
+   and `[bluebird_booking selector="1"]` shows a suite dropdown on a shared
+   "Book" page.
+
+Every page keeps its own availability: the widget only ever reads the suite it
+resolves to.
+
+### A single template for all suites
+
+Create `single-bbe_suite.php` in your theme (or a child theme):
+
+```php
+<?php get_header(); ?>
+
+<main class="bbe-suite-single">
+    <?php while (have_posts()) : the_post(); ?>
+        <article <?php post_class(); ?>>
+            <h1><?php the_title(); ?></h1>
+            <?php if (has_post_thumbnail()) : ?>
+                <div class="bbe-suite-hero"><?php the_post_thumbnail('large'); ?></div>
+            <?php endif; ?>
+            <?php the_content(); ?>
+        </article>
+    <?php endwhile; ?>
+</main>
+
+<?php get_footer(); ?>
+```
+
+You do not even need the shortcode in it: with *Append calendar to suite pages*
+on, the calendar is added after `the_content()`. If you would rather place it
+yourself, add `echo do_shortcode('[bluebird_booking]');` where you want it — the
+plugin sees the shortcode and stops appending, so it never renders twice.
 
 ---
 

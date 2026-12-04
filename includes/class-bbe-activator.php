@@ -141,6 +141,8 @@ class BBE_Activator {
             'max_stay_nights'          => 30,
             'pending_expiration_hours' => 48,
             'pending_blocks_dates'     => 1,
+            'same_day_turnover'        => 1,
+            'currency_symbol'          => '$',
             'auto_append_calendar'     => 1,
 
             /* Display */

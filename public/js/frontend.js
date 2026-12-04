@@ -48,10 +48,13 @@
         this.year = parseInt(root.getAttribute('data-year'), 10);
         this.month = parseInt(root.getAttribute('data-month'), 10);
         this.minNights = parseInt(root.getAttribute('data-min-nights'), 10) || 1;
+        this.currency = root.getAttribute('data-currency') || '$';
+        this.rate = parseFloat(root.getAttribute('data-rate')) || 0;
 
         this.checkIn = '';
         this.checkOut = '';
         this.selectingOut = false;
+        this.serverApproved = true;
 
         this.calBody = root.querySelector('#bbe-cal-body');
         this.calMonth = root.querySelector('#bbe-cal-month');
@@ -63,6 +66,10 @@
         this.sumNights = root.querySelector('#bbe-sum-nights');
         this.result = root.querySelector('#bbe-result');
         this.suiteField = root.querySelector('#bbe-field-suite');
+        this.totalBox = root.querySelector('#bbe-summary-total');
+        this.totalLabel = root.querySelector('#bbe-total-label');
+        this.totalAmount = root.querySelector('#bbe-total-amount');
+        this.clearBtn = root.querySelector('#bbe-clear-dates');
 
         this.bind();
     }
@@ -101,6 +108,12 @@
             });
         }
 
+        if (this.clearBtn) {
+            this.clearBtn.addEventListener('click', function () {
+                self.resetSelection();
+            });
+        }
+
         if (this.form) {
             this.form.addEventListener('submit', function (event) {
                 event.preventDefault();
@@ -117,6 +130,7 @@
         this.checkIn = '';
         this.checkOut = '';
         this.selectingOut = false;
+        this.serverApproved = true;
         if (this.suiteField) {
             this.suiteField.value = suite;
         }
@@ -191,20 +205,14 @@
     };
 
     Booking.prototype.pickDate = function (date) {
-        if (!this.selectingOut) {
-            this.checkIn = date;
-            this.checkOut = '';
-            this.selectingOut = true;
-            this.setHint(text('selectCheckout', 'Now select your check-out date.'));
-            this.paintSelection();
+        if (!this.selectingOut || !this.checkIn) {
+            this.selectIn(date);
             return;
         }
 
+        // Clicking on or before the check-in restarts the selection.
         if (date <= this.checkIn) {
-            this.checkIn = date;
-            this.checkOut = '';
-            this.selectingOut = true;
-            this.paintSelection();
+            this.selectIn(date);
             return;
         }
 
@@ -215,9 +223,131 @@
             return;
         }
 
+        // The nights actually occupied are [checkIn, checkOut). A stay may end
+        // on the day another begins (same-day turnover), but it may never span
+        // a night that is already taken.
+        var blockedNight = this.firstBlockedNight(this.checkIn, date);
+
+        if (blockedNight) {
+            this.showResult(
+                'warn',
+                text('rangeBlocked', 'Those dates are not available — the stay cannot cross a night that is already booked. Please choose different dates.')
+            );
+            return;
+        }
+
         this.checkOut = date;
         this.selectingOut = false;
         this.paintSelection();
+        this.refreshSummary();
+    };
+
+    /**
+     * Forget the current selection entirely.
+     */
+    Booking.prototype.resetSelection = function () {
+        this.checkIn = '';
+        this.checkOut = '';
+        this.selectingOut = false;
+        this.serverApproved = true;
+        this.clearResult();
+        this.paintSelection();
+        this.renderSelection();
+        this.setHint(text('selectCheckin', 'Choose your check-in date on the calendar.'));
+    };
+
+    /**
+     * Start a new selection at the given date.
+     */
+    Booking.prototype.selectIn = function (date) {
+        this.checkIn = date;
+        this.checkOut = '';
+        this.selectingOut = true;
+        this.clearResult();
+        this.setHint(text('selectCheckout', 'Now select your check-out date.'));
+        this.paintSelection();
+        this.refreshSummary();
+    };
+
+    /**
+     * Return the first unavailable night inside [from, to), or null.
+     *
+     * Uses the rendered calendar: a cell is "bookable as check-in" only when it
+     * carries .is-available, so any other state inside the span is a conflict.
+     */
+    Booking.prototype.firstBlockedNight = function (from, to) {
+        var cells = this.calBody.querySelectorAll('.bbe-cal-cell[data-date]');
+        var blocked = null;
+        var self = this;
+
+        cells.forEach(function (cell) {
+            var date = cell.getAttribute('data-date');
+
+            if (date <= from || date >= to) {
+                return;
+            }
+
+            var unavailable = !cell.classList.contains('is-available');
+
+            if (unavailable && !blocked) {
+                blocked = date;
+            }
+        });
+
+        return blocked;
+    };
+
+    /**
+     * Query the server for the definitive answer before showing the form.
+     */
+    Booking.prototype.refreshSummary = function () {
+        var self = this;
+
+        if (!this.checkIn || !this.checkOut) {
+            return;
+        }
+
+        var body = new URLSearchParams();
+        body.append('action', 'bbe_check_availability');
+        body.append('nonce', nonce);
+        body.append('suite', this.suite);
+        body.append('check_in', this.checkIn);
+        body.append('check_out', this.checkOut);
+
+        fetch(ajaxUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body.toString()
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res && res.success) {
+                    self.serverApproved = true;
+                    return;
+                }
+
+                self.serverApproved = false;
+                self.checkOut = '';
+                self.selectingOut = true;
+                self.paintSelection();
+                self.showResult('warn', (res && res.data && res.data.message) || text('unavailable', 'Those dates are not available.'));
+            })
+            .catch(function () {
+                // Never block the UI on a failed pre-check; the submit endpoint
+                // re-validates authoritatively.
+                self.serverApproved = true;
+            });
+    };
+
+    /**
+     * Clear any visible message.
+     */
+    Booking.prototype.clearResult = function () {
+        if (this.result) {
+            this.result.hidden = true;
+            this.result.innerHTML = '';
+        }
     };
 
     Booking.prototype.paintSelection = function () {
@@ -235,9 +365,9 @@
                 cell.classList.add('is-selected', 'is-range-start');
             } else if (self.checkOut && date === self.checkOut) {
                 cell.classList.add('is-selected', 'is-range-end');
-            } else if (self.checkIn && self.checkOut && date > self.checkIn && date < self.checkOut) {
-                cell.classList.add('is-range');
             } else if (self.checkIn && !self.checkOut && date > self.checkIn && cell.classList.contains('is-available')) {
+                cell.classList.add('is-range');
+            } else if (self.checkIn && self.checkOut && date > self.checkIn && date < self.checkOut) {
                 cell.classList.add('is-range');
             }
         });
@@ -257,15 +387,41 @@
 
         if (this.sumNights) {
             if (this.checkIn && this.checkOut) {
-                var nights = nightsBetween(this.checkIn, this.checkOut);
-                this.sumNights.textContent = nights + ' ' + (nights === 1 ? text('night', 'night') : text('nights', 'nights'));
+                var n = nightsBetween(this.checkIn, this.checkOut);
+                this.sumNights.textContent = n + ' ' + (n === 1 ? text('night', 'night') : text('nights', 'nights'));
             } else {
                 this.sumNights.textContent = '';
             }
         }
 
+        // Price breakdown: "$245 × 3 nights            $735"
+        if (this.totalBox) {
+            if (this.checkIn && this.checkOut) {
+                var nights = nightsBetween(this.checkIn, this.checkOut);
+                var total = nights * this.rate;
+
+                this.totalBox.hidden = false;
+
+                if (this.totalLabel) {
+                    this.totalLabel.textContent = this.rate > 0
+                        ? this.currency + this.rate + ' × ' + nights + ' ' + (nights === 1 ? text('night', 'night') : text('nights', 'nights'))
+                        : nights + ' ' + (nights === 1 ? text('night', 'night') : text('nights', 'nights'));
+                }
+
+                if (this.totalAmount) {
+                    this.totalAmount.textContent = this.rate > 0
+                        ? this.currency + total.toLocaleString()
+                        : '';
+                }
+            } else {
+                this.totalBox.hidden = true;
+                if (this.totalLabel) { this.totalLabel.textContent = ''; }
+                if (this.totalAmount) { this.totalAmount.textContent = ''; }
+            }
+        }
+
         if (this.form) {
-            var ready = this.checkIn && this.checkOut;
+            var ready = this.checkIn && this.checkOut && this.serverApproved;
             this.form.hidden = !ready;
             if (ready) {
                 this.form.querySelector('#bbe-field-in').value = this.checkIn;

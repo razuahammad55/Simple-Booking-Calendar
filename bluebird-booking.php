@@ -45,6 +45,17 @@ define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('BBE_PLUGIN_BASENAME', plugin_basename(__FILE__));
 define('BBE_POST_TYPE', 'bbe_suite');
 
+/*
+| Suite post type labels and permalink.
+|
+| Change these to rename the admin menu ("Suites" → "Rooms", "Cabins" …) and
+| the public URL base. After changing BBE_SUITE_SLUG, visit Settings →
+| Permalinks once to rebuild rewrite rules.
+*/
+define('BBE_SUITE_LABEL_SINGULAR', 'Suite');
+define('BBE_SUITE_LABEL_PLURAL', 'Suites');
+define('BBE_SUITE_SLUG', 'suites');
+
 // Include required classes.
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-activator.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-deactivator.php';

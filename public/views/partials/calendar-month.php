@@ -23,13 +23,13 @@ if (!isset($settings)) {
 
 $first_day_of_week = intval(isset($settings['first_day_of_week']) ? $settings['first_day_of_week'] : 0);
 $day_names = array(
-    __('S', 'bluebird-booking'),
-    __('M', 'bluebird-booking'),
-    __('T', 'bluebird-booking'),
-    __('W', 'bluebird-booking'),
-    __('T', 'bluebird-booking'),
-    __('F', 'bluebird-booking'),
-    __('S', 'bluebird-booking'),
+    __('Sun', 'bluebird-booking'),
+    __('Mon', 'bluebird-booking'),
+    __('Tue', 'bluebird-booking'),
+    __('Wed', 'bluebird-booking'),
+    __('Thu', 'bluebird-booking'),
+    __('Fri', 'bluebird-booking'),
+    __('Sat', 'bluebird-booking'),
 );
 
 $ordered = array();
@@ -47,7 +47,7 @@ $today          = current_time('Y-m-d');
     <thead>
         <tr>
             <?php foreach ($ordered as $index => $label) : ?>
-                <th scope="col" aria-label="<?php echo esc_attr(date_i18n('l', strtotime('next sunday +' . $index . ' days'))); ?>"><?php echo esc_html($label); ?></th>
+                <th scope="col"><?php echo esc_html($label); ?></th>
             <?php endforeach; ?>
         </tr>
     </thead>
@@ -86,6 +86,12 @@ $today          = current_time('Y-m-d');
 
             if ($date === $today) {
                 $classes[] = 'is-today';
+            }
+
+            // Imported ranges get their own styling so guests can tell a
+            // synced Airbnb booking from a block the owner created.
+            if ($info['status'] === 'blocked' && !empty($info['source']) && strpos($info['source'], 'ical:') === 0) {
+                $classes[] = 'is-synced';
             }
 
             $is_selectable = ($info['status'] === 'available');

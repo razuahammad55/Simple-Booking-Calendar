@@ -39,31 +39,42 @@ class BBE_CPT {
      * Register the Suites post type.
      */
     public function register_post_type() {
+        $single = defined('BBE_SUITE_LABEL_SINGULAR') ? BBE_SUITE_LABEL_SINGULAR : 'Suite';
+        $plural = defined('BBE_SUITE_LABEL_PLURAL') ? BBE_SUITE_LABEL_PLURAL : 'Suites';
+        $slug   = defined('BBE_SUITE_SLUG') ? BBE_SUITE_SLUG : 'suites';
+
         $labels = array(
-            'name'               => __('Suites', 'bluebird-booking'),
-            'singular_name'      => __('Suite', 'bluebird-booking'),
-            'add_new'            => __('Add Suite', 'bluebird-booking'),
-            'add_new_item'       => __('Add New Suite', 'bluebird-booking'),
-            'edit_item'          => __('Edit Suite', 'bluebird-booking'),
-            'new_item'           => __('New Suite', 'bluebird-booking'),
-            'view_item'          => __('View Suite', 'bluebird-booking'),
-            'search_items'       => __('Search Suites', 'bluebird-booking'),
-            'not_found'          => __('No suites yet.', 'bluebird-booking'),
-            'not_found_in_trash' => __('No suites found in Trash.', 'bluebird-booking'),
-            'menu_name'          => __('Suites', 'bluebird-booking'),
+            'name'               => $plural,
+            'singular_name'      => $single,
+            'add_new'            => sprintf(__('Add %s', 'bluebird-booking'), $single),
+            'add_new_item'       => sprintf(__('Add New %s', 'bluebird-booking'), $single),
+            'edit_item'          => sprintf(__('Edit %s', 'bluebird-booking'), $single),
+            'new_item'           => sprintf(__('New %s', 'bluebird-booking'), $single),
+            'view_item'          => sprintf(__('View %s', 'bluebird-booking'), $single),
+            'search_items'       => sprintf(__('Search %s', 'bluebird-booking'), $plural),
+            'not_found'          => sprintf(__('No %s yet.', 'bluebird-booking'), strtolower($plural)),
+            'not_found_in_trash' => sprintf(__('No %s found in Trash.', 'bluebird-booking'), strtolower($plural)),
+            'menu_name'          => $plural,
+            'all_items'          => sprintf(__('All %s', 'bluebird-booking'), $plural),
         );
 
         register_post_type(BBE_POST_TYPE, array(
             'labels'             => $labels,
             'public'             => true,
             'has_archive'        => true,
-            'rewrite'            => array('slug' => 'suites', 'with_front' => false),
+            'rewrite'            => array('slug' => sanitize_title($slug), 'with_front' => false),
             'menu_icon'          => 'dashicons-building',
             'menu_position'      => 29,
             'supports'           => array('title', 'editor', 'thumbnail', 'excerpt', 'page-attributes'),
             'show_in_rest'       => true,
             'capability_type'    => 'post',
         ));
+
+        // Flush rewrite rules once whenever the slug setting changes.
+        if (get_option('bbe_suite_slug_cache') !== sanitize_title($slug)) {
+            update_option('bbe_suite_slug_cache', sanitize_title($slug));
+            flush_rewrite_rules(false);
+        }
     }
 
     /**
