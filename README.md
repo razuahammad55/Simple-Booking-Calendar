@@ -150,17 +150,6 @@ Calendar sync health* warns you when runs are overdue.
 
 ## Development
 
-### Tests
-
-```bash
-php tests/run-availability-tests.php   # booking rules: overlap, turnover, bad input
-php tests/run-tests.php                # parser, export feed, SSRF guard, scheduling
-php tests/run-sync-tests.php           # reconciliation, deletion safety, locks
-```
-
-All three run without a WordPress install — `tests/bootstrap.php` provides
-minimal stubs. 123 assertions currently (27 + 66 + 30).
-
 ### How availability is decided
 
 `BBE_Availability::is_range_available()` is the single gate, used by the date
@@ -179,12 +168,15 @@ Rates are read from the suite's own **Nightly rate** field
 `calculate_total()` all resolve through `get_nightly_rate()`, so they can never
 disagree.
 
-### Design preview
+### Booking rules, in plain English
 
-```bash
-python3 -m http.server 8080
-# open http://localhost:8080/tests/preview/
-```
+- A stay occupies its check-in night up to, but **not including**, its
+  check-out day.
+- One guest may check out on the morning another checks in (turnover on).
+- A range that crosses a blocked, booked or synced night is refused, and the
+  date you clicked becomes the new check-in.
+- Pending requests hold dates by default, so two guests cannot request the same
+  nights.
 
 ### Rebranding
 
