@@ -185,13 +185,8 @@ class BBE_Bookings {
         $today       = current_time('Y-m-d');
         $min_advance = !empty($settings['min_advance_days']) ? intval($settings['min_advance_days']) : 0;
         $max_advance = !empty($settings['max_advance_days']) ? intval($settings['max_advance_days']) : 365;
-        $min_nights  = !empty($settings['min_stay_nights']) ? intval($settings['min_stay_nights']) : 1;
+        $min_nights  = $this->min_nights_for($property);
         $max_nights  = !empty($settings['max_stay_nights']) ? intval($settings['max_stay_nights']) : 30;
-
-        // Per-suite minimum stay wins when set.
-        if ($property && !empty($property->min_nights)) {
-            $min_nights = max($min_nights, intval($property->min_nights));
-        }
 
         $min_date = gmdate('Y-m-d', strtotime($today . ' +' . $min_advance . ' days'));
         $max_date = gmdate('Y-m-d', strtotime($today . ' +' . $max_advance . ' days'));
@@ -239,6 +234,27 @@ class BBE_Bookings {
         }
 
         return true;
+    }
+
+    /**
+     * The minimum stay that actually applies to a suite.
+     *
+     * The suite's own value wins; the global rule is the fallback. The
+     * calendar label, the client-side check and the server-side check all call
+     * this, so a guest can never be told "1-night minimum" and then rejected
+     * for one night.
+     *
+     * @param object|null $property
+     * @return int
+     */
+    public function min_nights_for($property = null) {
+        if ($property && !empty($property->min_nights)) {
+            return max(1, intval($property->min_nights));
+        }
+
+        $settings = get_option('bbe_settings', array());
+
+        return !empty($settings['min_stay_nights']) ? max(1, intval($settings['min_stay_nights'])) : 1;
     }
 
     /**

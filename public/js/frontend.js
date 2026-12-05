@@ -1,68 +1,65 @@
 /**
  * Bluebird Booking — frontend calendar.
  *
- * Selection rules (mirror of the server, which is the final authority):
- *   - a stay occupies [check-in, check-out): the check-out day itself is free
+ * Performance rules that this file follows:
+ *   - one network request is in flight at a time; superseded months are aborted
+ *   - the calendar HTML is cached per month, so paging back and forth is instant
+ *   - selection is computed from the current month's nodes only, never the DOM
+ *     at large, and never with a per-day querySelector
+ *   - nothing is recalculated on hover or mousemove
+ *
+ * Booking rules:
+ *   - a stay occupies [check-in, check-out), so the check-out day stays free
  *   - a range may never cross a night that is unavailable
- *   - if a guest picks a check-out date that would cross a blocked night, that
- *     date becomes the new check-in instead of being silently rejected
+ *   - a check-out that would cross one becomes the new check-in
  */
 (function () {
     'use strict';
 
     var strings = (window.bbeBooking && window.bbeBooking.i18n) || {};
-    var config = (window.bbeBooking && window.bbeBooking.settings) || {};
     var ajaxUrl = (window.bbeBooking && window.bbeBooking.ajaxUrl) || '/wp-admin/admin-ajax.php';
     var nonce = (window.bbeBooking && window.bbeBooking.nonce) || '';
+
+    var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+        'August', 'September', 'October', 'November', 'December'];
 
     function text(key, fallback) {
         return strings[key] || fallback;
     }
 
-    function parseISO(iso) {
+    /* ---------------------------------------------------------------- dates */
+
+    // Y-m-d <-> integer day numbers. Comparing integers is far cheaper than
+    // allocating Date objects, and avoids every timezone trap.
+    function toDay(iso) {
         var p = iso.split('-');
-        return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+        return Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)) / 86400000;
+    }
+
+    function fromDay(day) {
+        var d = new Date(day * 86400000);
+        return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+    }
+
+    function pad(n) {
+        return n < 10 ? '0' + n : '' + n;
     }
 
     function formatDate(iso) {
-        var date = parseISO(iso);
-        try {
-            return date.toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                year: 'numeric'
-            });
-        } catch (e) {
-            return iso;
-        }
-    }
-
-    function nightsBetween(a, b) {
-        return Math.round((parseISO(b) - parseISO(a)) / 86400000);
-    }
-
-    /**
-     * Y-m-d for `from` + n days, in local time (avoids UTC drift).
-     */
-    function isoAfter(from, days) {
-        var date = parseISO(from);
-        date.setDate(date.getDate() + days);
-
-        var month = date.getMonth() + 1;
-        var day = date.getDate();
-
-        return date.getFullYear() + '-' + (month < 10 ? '0' + month : month) + '-' + (day < 10 ? '0' + day : day);
+        var p = iso.split('-');
+        return MONTHS[parseInt(p[1], 10) - 1].slice(0, 3) + ' ' + parseInt(p[2], 10) + ', ' + p[0];
     }
 
     function money(amount, currency) {
         var rounded = Math.round(amount * 100) / 100;
         var whole = rounded % 1 === 0;
-        var formatted = rounded.toLocaleString(undefined, {
+        return currency + rounded.toLocaleString(undefined, {
             minimumFractionDigits: whole ? 0 : 2,
             maximumFractionDigits: 2
         });
-        return currency + formatted;
     }
+
+    /* --------------------------------------------------------------- widget */
 
     function Booking(root) {
         this.root = root;
@@ -77,6 +74,11 @@
         this.checkOut = '';
         this.busy = false;
 
+        // Availability of the rendered month: day number -> true/false.
+        // The whole selection logic reads this map, never the DOM.
+        this.days = {};
+        this.months = {};
+
         this.calBody = root.querySelector('#bbe-cal-body');
         this.calMonth = root.querySelector('#bbe-cal-month');
         this.loading = root.querySelector('#bbe-cal-loading');
@@ -87,11 +89,15 @@
         this.totalLabel = root.querySelector('#bbe-total-label');
         this.totalAmount = root.querySelector('#bbe-total-amount');
         this.result = root.querySelector('#bbe-result');
+        this.calResult = root.querySelector('#bbe-cal-result');
         this.suiteField = root.querySelector('#bbe-field-suite');
         this.clearBtn = root.querySelector('#bbe-clear-dates');
         this.submitBtn = root.querySelector('#bbe-submit');
+        this.fieldIn = root.querySelector('#bbe-field-in');
+        this.fieldOut = root.querySelector('#bbe-field-out');
 
         this.bind();
+        this.indexMonth();
         this.refreshSummary();
     }
 
@@ -104,6 +110,7 @@
             });
         });
 
+        // One delegated listener; no per-cell handlers.
         this.calBody.addEventListener('click', function (event) {
             var cell = event.target.closest('.bbe-cal-cell.is-available');
             if (cell) {
@@ -144,43 +151,99 @@
         }
     };
 
+    /**
+     * Read the rendered month once and cache which days are bookable.
+     * A single pass replaces every later DOM query.
+     */
+    Booking.prototype.indexMonth = function () {
+        var self = this;
+        this.days = {};
+
+        this.calBody.querySelectorAll('.bbe-cal-cell[data-date]').forEach(function (cell) {
+            self.days[toDay(cell.getAttribute('data-date'))] = cell.classList.contains('is-available');
+        });
+    };
+
+    Booking.prototype.isFree = function (day) {
+        return this.days[day] === true;
+    };
+
+    /**
+     * Is every night in [from, to) free? Returns the first blocked day, or 0.
+     */
+    Booking.prototype.firstBlocked = function (from, to) {
+        for (var day = from; day < to; day++) {
+            if (!this.isFree(day)) {
+                return day;
+            }
+        }
+
+        return 0;
+    };
+
+    /**
+     * How far a check-out may go: the first unavailable night, or 0 when the
+     * edge of the rendered month is reached (unknown is not "blocked").
+     */
+    Booking.prototype.limit = function (from) {
+        for (var day = from + 1; day <= from + 92; day++) {
+            if (this.days[day] === false) {
+                return day;
+            }
+            if (this.days[day] === undefined) {
+                return 0;
+            }
+        }
+
+        return 0;
+    };
+
     Booking.prototype.switchSuite = function (suite) {
         if (!suite) {
             return;
         }
 
         this.suite = suite;
+        this.months = {};
         this.resetSelection();
 
         if (this.suiteField) {
             this.suiteField.value = suite;
         }
 
-        this.loadMonth();
+        this.loadMonth(true);
     };
 
     Booking.prototype.changeMonth = function (direction) {
-        if (this.loading && !this.loading.hidden) {
+        var year = this.year;
+        var month = this.month + (direction === 'next' ? 1 : -1);
+
+        if (month > 12) {
+            month = 1;
+            year += 1;
+        } else if (month < 1) {
+            month = 12;
+            year -= 1;
+        }
+
+        this.loadMonth(false, year, month);
+    };
+
+    /**
+     * Fetch a month. Cached months render with no network at all.
+     */
+    Booking.prototype.loadMonth = function (force, year, month) {
+        var self = this;
+        var y = year || this.year;
+        var m = month || this.month;
+        var key = y + '-' + m;
+
+        if (!this.suite) {
             return;
         }
 
-        this.month += direction === 'next' ? 1 : -1;
-
-        if (this.month > 12) {
-            this.month = 1;
-            this.year += 1;
-        } else if (this.month < 1) {
-            this.month = 12;
-            this.year -= 1;
-        }
-
-        this.loadMonth();
-    };
-
-    Booking.prototype.loadMonth = function () {
-        var self = this;
-
-        if (!this.suite) {
+        if (!force && this.months[key]) {
+            this.renderMonth(this.months[key]);
             return;
         }
 
@@ -188,127 +251,103 @@
             this.loading.hidden = false;
         }
 
+        // Abort a request that is still running: only the newest month matters.
+        if (this.pending && this.pending.abort) {
+            this.pending.abort();
+        }
+
         var body = new URLSearchParams();
         body.append('action', 'bbe_get_calendar');
         body.append('nonce', nonce);
         body.append('suite', this.suite);
-        body.append('year', this.year);
-        body.append('month', this.month);
+        body.append('year', y);
+        body.append('month', m);
+
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        this.pending = controller;
 
         fetch(ajaxUrl, {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: body.toString()
+            body: body.toString(),
+            signal: controller ? controller.signal : undefined
         })
             .then(function (r) { return r.json(); })
             .then(function (res) {
-                if (res && res.success && res.data) {
-                    self.calBody.innerHTML = res.data.html;
-                    self.calMonth.textContent = res.data.title;
-                    self.year = res.data.year;
-                    self.month = res.data.month;
-                    self.paintSelection();
+                if (!res || !res.success || !res.data) {
+                    return;
                 }
+
+                self.months[res.data.year + '-' + res.data.month] = res.data;
+                self.renderMonth(res.data);
             })
-            .catch(function () {
+            .catch(function (error) {
+                if (error && error.name === 'AbortError') {
+                    return;
+                }
                 self.showResult('error', text('error', 'Something went wrong. Please refresh and try again.'));
             })
             .finally(function () {
                 if (self.loading) {
                     self.loading.hidden = true;
                 }
+                if (self.pending === controller) {
+                    self.pending = null;
+                }
             });
     };
 
-    /**
-     * Availability of a single night, read from the rendered month.
-     *
-     * Returns 'available', 'unavailable', or 'unknown' when the date falls in
-     * a month that is not rendered yet. Unknown is never treated as blocked —
-     * the server check that follows is authoritative for those dates.
-     */
-    Booking.prototype.nightState = function (date) {
-        var cell = this.calBody.querySelector('.bbe-cal-cell[data-date="' + date + '"]');
-
-        if (!cell || cell.classList.contains('is-empty')) {
-            return 'unknown';
+    Booking.prototype.renderMonth = function (data) {
+        if (this.calResult) {
+            this.calResult.hidden = true;
         }
 
-        return cell.classList.contains('is-available') ? 'available' : 'unavailable';
-    };
+        this.calBody.innerHTML = data.html;
+        this.calMonth.textContent = data.title;
+        this.year = data.year;
+        this.month = data.month;
 
-    Booking.prototype.isAvailable = function (date) {
-        return this.nightState(date) === 'available';
-    };
-
-    /**
-     * First unavailable night in [from, to), or '' when the range is clear.
-     */
-    Booking.prototype.firstBlockedNight = function (from, to) {
-        var nights = nightsBetween(from, to);
-
-        for (var i = 0; i < nights; i++) {
-            var iso = isoAfter(from, i);
-
-            if (this.nightState(iso) === 'unavailable') {
-                return iso;
-            }
+        if (typeof data.rate === 'number') {
+            this.rate = data.rate;
         }
 
-        return '';
+        this.indexMonth();
+        this.paintSelection();
     };
 
-    /**
-     * The furthest possible check-out after a given check-in: the first
-     * unavailable night, or the end of the rendered months.
-     */
-    Booking.prototype.maxCheckout = function (from) {
-        for (var i = 1; i <= 92; i++) {
-            var iso = isoAfter(from, i);
-
-            if (this.nightState(iso) === 'unavailable') {
-                return iso;
-            }
-
-            if (this.nightState(iso) === 'unknown') {
-                return '';
-            }
-        }
-
-        return '';
-    };
+    /* ----------------------------------------------------------- selection */
 
     Booking.prototype.pickDate = function (date) {
         if (this.busy) {
             return;
         }
 
+        var day = toDay(date);
         this.clearResult();
 
-        // No check-in yet, or a complete range: start over.
         if (!this.checkIn || (this.checkIn && this.checkOut)) {
             this.startSelection(date);
             return;
         }
 
-        // Clicking on or before the check-in restarts from there.
-        if (date <= this.checkIn) {
+        var start = toDay(this.checkIn);
+
+        if (day <= start) {
             this.startSelection(date);
             return;
         }
 
-        var nights = nightsBetween(this.checkIn, date);
+        var nights = day - start;
 
         if (nights < this.minNights) {
-            this.showResult('warn', text('minStay', 'That stay is shorter than the minimum.'));
+            // Keep the guest on the calendar with a visible explanation
+            // instead of dropping the range and saying nothing.
+            this.showResult('warn', this.minStayMessage());
             return;
         }
 
-        // The requested range crosses an unavailable night. Per the agreed
-        // behaviour the clicked date becomes the new check-in and we wait for
-        // the guest to choose their check-out.
-        var blocked = this.firstBlockedNight(this.checkIn, date);
+        var blocked = this.firstBlocked(start, day);
 
         if (blocked) {
             this.startSelection(date);
@@ -319,6 +358,14 @@
         this.confirmRange(date);
     };
 
+    Booking.prototype.minStayMessage = function () {
+        if (this.minNights === 1) {
+            return text('minStay1', 'Please choose at least one night.');
+        }
+
+        return text('minStay', 'The minimum stay is %d nights.').replace('%d', this.minNights);
+    };
+
     Booking.prototype.startSelection = function (date) {
         this.checkIn = date;
         this.checkOut = '';
@@ -326,10 +373,6 @@
         this.refreshSummary();
     };
 
-    /**
-     * Ask the server before accepting the range. The server is the authority;
-     * if it disagrees we fall back to restarting the selection.
-     */
     Booking.prototype.confirmRange = function (date) {
         var self = this;
         var body = new URLSearchParams();
@@ -357,12 +400,11 @@
                     return;
                 }
 
-                self.startSelection(date);
                 self.showResult('warn', (res && res.data && res.data.message) || text('unavailable', 'Those dates are not available.'));
             })
             .catch(function () {
-                // A failed pre-check must not strand the guest: the submit
-                // endpoint validates authoritatively anyway.
+                // A failed pre-check must not strand the guest; submit
+                // validates authoritatively.
                 self.checkOut = date;
                 self.paintSelection();
                 self.refreshSummary();
@@ -380,40 +422,34 @@
         this.refreshSummary();
     };
 
+    /**
+     * Repaint selection classes. Only touches cells that carry a state
+     * change, so a repaint is a cheap loop over one month.
+     */
     Booking.prototype.paintSelection = function () {
-        var self = this;
-        var limit = '';
-
-        if (this.checkIn && !this.checkOut) {
-            limit = this.maxCheckout(this.checkIn);
-        }
+        var start = this.checkIn ? toDay(this.checkIn) : 0;
+        var end = this.checkOut ? toDay(this.checkOut) : 0;
+        var limit = this.checkIn && !this.checkOut ? this.limit(start) : 0;
 
         this.calBody.querySelectorAll('.bbe-cal-cell[data-date]').forEach(function (cell) {
-            cell.classList.remove('is-selected', 'is-range');
+            var day = toDay(cell.getAttribute('data-date'));
+            var shouldSelect = day === start || (end && day === end);
+            var shouldRange = false;
 
-            var date = cell.getAttribute('data-date');
-
-            if (date === self.checkIn || (self.checkOut && date === self.checkOut)) {
-                cell.classList.add('is-selected');
-                return;
+            if (!shouldSelect && start) {
+                if (!end) {
+                    shouldRange = day > start && (!limit || day < limit) && cell.classList.contains('is-available');
+                } else {
+                    shouldRange = day > start && day < end;
+                }
             }
 
-            if (!self.checkIn) {
-                return;
-            }
-
-            // Preview the reachable stretch from the check-in: it ends at the
-            // first unavailable night, so the guest sees how far they can go.
-            if (!self.checkOut && date > self.checkIn && (!limit || date < limit) && cell.classList.contains('is-available')) {
-                cell.classList.add('is-range');
-                return;
-            }
-
-            if (self.checkOut && date > self.checkIn && date < self.checkOut) {
-                cell.classList.add('is-range');
-            }
+            cell.classList.toggle('is-selected', shouldSelect);
+            cell.classList.toggle('is-range', shouldRange);
         });
     };
+
+    /* ------------------------------------------------------------- summary */
 
     Booking.prototype.refreshSummary = function () {
         var emptyLabel = text('selectDate', 'Select date');
@@ -430,12 +466,12 @@
 
         if (this.totalBox) {
             if (complete && this.rate > 0) {
-                var nights = nightsBetween(this.checkIn, this.checkOut);
+                var nights = toDay(this.checkOut) - toDay(this.checkIn);
                 this.totalBox.hidden = false;
 
                 if (this.totalLabel) {
-                    this.totalLabel.textContent = money(this.rate, this.currency) + ' × ' +
-                        nights + ' ' + (nights === 1 ? text('night', 'night') : text('nights', 'nights'));
+                    this.totalLabel.textContent = money(this.rate, this.currency) + ' × ' + nights + ' ' +
+                        (nights === 1 ? text('night', 'night') : text('nights', 'nights'));
                 }
 
                 if (this.totalAmount) {
@@ -446,9 +482,12 @@
             }
         }
 
-        if (this.form) {
-            this.form.querySelector('#bbe-field-in').value = this.checkIn;
-            this.form.querySelector('#bbe-field-out').value = this.checkOut;
+        if (this.fieldIn) {
+            this.fieldIn.value = this.checkIn;
+        }
+
+        if (this.fieldOut) {
+            this.fieldOut.value = this.checkOut;
         }
 
         if (this.submitBtn) {
@@ -456,22 +495,50 @@
         }
     };
 
+    /* ------------------------------------------------------------ messages */
+
     Booking.prototype.clearResult = function () {
-        if (this.result) {
-            this.result.hidden = true;
-            this.result.innerHTML = '';
-        }
+        [this.result, this.calResult].forEach(function (node) {
+            if (node) {
+                node.hidden = true;
+                node.textContent = '';
+            }
+        });
     };
 
-    Booking.prototype.showResult = function (type, message) {
-        if (!this.result) {
+    /**
+     * Show a message.
+     *
+     * Date-selection problems appear directly under the calendar header, so a
+     * guest never has to scroll past the form to find out what went wrong.
+     *
+     * @param {string} type    success | error | warn
+     * @param {string} message
+     * @param {boolean} inForm Force the message into the form panel.
+     */
+    Booking.prototype.showResult = function (type, message, inForm) {
+        var node = inForm ? this.result : (this.calResult || this.result);
+
+        if (!node) {
             return;
         }
 
-        this.result.hidden = false;
-        this.result.className = 'bbe-result bbe-result-' + type;
-        this.result.textContent = message;
+        var other = node === this.result ? this.calResult : this.result;
+
+        if (other) {
+            other.hidden = true;
+        }
+
+        node.hidden = false;
+        node.className = 'bbe-result bbe-result-' + type + (node === this.calResult ? ' bbe-cal-result' : '');
+        node.textContent = message;
+
+        if (typeof node.scrollIntoView === 'function') {
+            node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     };
+
+    /* -------------------------------------------------------------- submit */
 
     Booking.prototype.submit = function () {
         var self = this;
@@ -505,17 +572,18 @@
             .then(function (r) { return r.json(); })
             .then(function (res) {
                 if (res && res.success) {
+                    self.months = {};
                     self.form.hidden = true;
-                    self.showResult('success', (res.data && res.data.message) ? res.data.message : text('requestSent', 'Request sent'));
+                    self.showResult('success', (res.data && res.data.message) ? res.data.message : text('requestSent', 'Request sent'), true);
                     self.resetSelection();
-                    self.loadMonth();
+                    self.loadMonth(true);
                     return;
                 }
 
-                self.showResult('error', (res && res.data && res.data.message) ? res.data.message : text('error', 'Something went wrong.'));
+                self.showResult('error', (res && res.data && res.data.message) ? res.data.message : text('error', 'Something went wrong.'), true);
             })
             .catch(function () {
-                self.showResult('error', text('error', 'Something went wrong. Please try again.'));
+                self.showResult('error', text('error', 'Something went wrong. Please try again.'), true);
             })
             .finally(function () {
                 self.busy = false;

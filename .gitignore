@@ -1,3 +1,6 @@
 
 # Built plugin packages
 *.zip
+
+# Local design preview (not part of the plugin)
+preview-demo/
