@@ -182,6 +182,10 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                     <span><?php esc_html_e('Pending requests hold dates (recommended — prevents two guests requesting the same nights)', 'bluebird-booking'); ?></span>
                 </label>
                 <label class="bbe-toggle">
+                    <input type="checkbox" name="same_day_turnover" value="1" <?php checked(!empty($settings['same_day_turnover'])); ?>>
+                    <span><?php esc_html_e('Allow same-day turnover — one guest can check out on the morning the next checks in. Turn this off if you need a clear day between stays.', 'bluebird-booking'); ?></span>
+                </label>
+                <label class="bbe-toggle">
                     <input type="checkbox" name="auto_append_calendar" value="1" <?php checked(!empty($settings['auto_append_calendar'])); ?>>
                     <span><?php esc_html_e('Add the booking calendar to every suite page automatically (no shortcode needed)', 'bluebird-booking'); ?></span>
                 </label>

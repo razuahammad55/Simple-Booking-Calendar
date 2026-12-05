@@ -28,7 +28,9 @@ $currency   = !empty($settings['currency_symbol']) ? $settings['currency_symbol'
 $max_guests = $property ? max(1, intval($property->max_guests)) : 0;
 $rate       = $property ? get_post_meta($property->post_id, BBE_CPT::META_RATE, true) : '';
 $rate       = is_numeric($rate) ? (float) $rate : 0;
-$min_nights = $property ? max(1, intval($property->min_nights)) : 1;
+// Same rule the server enforces — one source of truth, so the label and the
+// validation can never disagree.
+$min_nights = $this->plugin->bookings->min_nights_for($property);
 ?>
 <div class="bbe-booking"
      data-suite="<?php echo esc_attr($suite_key); ?>"
@@ -98,6 +100,15 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                     </div>
                 </header>
 
+                <div class="bbe-result bbe-cal-result" id="bbe-cal-result" hidden role="status" aria-live="polite"></div>
+
+                <div class="bbe-legend bbe-legend-top">
+                    <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
+                    <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
+                    <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
+                    <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
+                </div>
+
                 <div class="bbe-cal-body" id="bbe-cal-body">
                     <?php if ($property && !empty($availability)) : ?>
                         <?php include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php'; ?>
@@ -110,23 +121,15 @@ $min_nights = $property ? max(1, intval($property->min_nights)) : 1;
                     </div>
                 </div>
 
-                <footer class="bbe-cal-foot">
-                    <div class="bbe-legend">
-                        <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
-                        <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
-                        <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
-                        <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
-                    </div>
-                    <span class="bbe-cal-min">
-                        <?php
-                        printf(
-                            /* translators: %d: nights */
-                            esc_html(_n('%d-night minimum stay', '%d-night minimum stay', $min_nights, 'bluebird-booking')),
-                            $min_nights
-                        );
-                        ?>
-                    </span>
-                </footer>
+                <p class="bbe-cal-min">
+                    <?php
+                    printf(
+                        /* translators: %d: nights */
+                        esc_html(_n('%d-night minimum stay', '%d-night minimum stay', $min_nights, 'bluebird-booking')),
+                        $min_nights
+                    );
+                    ?>
+                </p>
             </section>
 
             <!-- ============================== Form ============================== -->

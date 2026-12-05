@@ -66,7 +66,10 @@ class BBE_CPT {
             'menu_icon'          => 'dashicons-building',
             'menu_position'      => 29,
             'supports'           => array('title', 'editor', 'thumbnail', 'excerpt', 'page-attributes'),
-            'show_in_rest'       => true,
+            // The suite editor is built from classic meta boxes (rate, feeds,
+            // sleeping capacity). The block editor does not POST those fields,
+            // so REST must stay off or the data is silently discarded.
+            'show_in_rest'       => false,
             'capability_type'    => 'post',
         ));
 
@@ -216,6 +219,8 @@ class BBE_CPT {
      * Render the booking details box.
      */
     public function render_details_box($post) {
+        wp_nonce_field('bbe_suite_save', 'bbe_details_nonce');
+
         $property = $this->plugin->properties->get_by_post_id($post->ID);
 
         $max_guests = $property ? intval($property->max_guests) : 2;
@@ -260,16 +265,33 @@ class BBE_CPT {
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
             return;
         }
-        if (!isset($_POST['bbe_suite_nonce']) || !wp_verify_nonce($_POST['bbe_suite_nonce'], 'bbe_suite_save')) {
+        if (wp_is_post_revision($post_id) || wp_is_post_autosave($post_id)) {
             return;
         }
         if (!current_user_can('edit_post', $post_id)) {
             return;
         }
 
-        // Content meta.
+        // Accept the nonce from any of the suite meta boxes: which one renders
+        // first is not something we should rely on.
+        $nonce = '';
+
+        foreach (array('bbe_suite_nonce', 'bbe_details_nonce') as $field) {
+            if (!empty($_POST[$field])) {
+                $nonce = sanitize_text_field(wp_unslash($_POST[$field]));
+                break;
+            }
+        }
+
+        if (!$nonce || !wp_verify_nonce($nonce, 'bbe_suite_save')) {
+            return;
+        }
+
+        // Content meta. The rate may legitimately be cleared, so store '' too —
+        // but normalise "250,00" style input to a plain decimal.
         if (isset($_POST['bbe_nightly_rate'])) {
-            update_post_meta($post_id, self::META_RATE, sanitize_text_field(wp_unslash($_POST['bbe_nightly_rate'])));
+            $rate = str_replace(array(' ', ','), array('', '.'), sanitize_text_field(wp_unslash($_POST['bbe_nightly_rate'])));
+            update_post_meta($post_id, self::META_RATE, is_numeric($rate) ? $rate : '');
         }
         if (isset($_POST['bbe_amenities'])) {
             update_post_meta($post_id, self::META_AMENITIES, sanitize_textarea_field(wp_unslash($_POST['bbe_amenities'])));
@@ -278,14 +300,24 @@ class BBE_CPT {
         // Ensure the property record exists.
         $property_id = $this->plugin->properties->sync_from_post($post_id, $post->post_title);
 
-        // Bookable config.
-        $this->plugin->properties->update($property_id, array(
+        // Bookable config. Only fields that were actually posted are updated,
+        // so a partial save (or a future editor change) can never silently
+        // reset a suite's minimum stay or capacity.
+        $config = array(
             'name'       => $post->post_title,
-            'max_guests' => isset($_POST['bbe_max_guests']) ? intval($_POST['bbe_max_guests']) : 2,
-            'min_nights' => isset($_POST['bbe_min_nights']) ? intval($_POST['bbe_min_nights']) : 2,
-            'enabled'    => isset($_POST['bbe_enabled']) ? 1 : 0,
             'sort_order' => intval($post->menu_order),
-        ));
+            'enabled'    => isset($_POST['bbe_enabled']) ? 1 : 0,
+        );
+
+        if (isset($_POST['bbe_max_guests'])) {
+            $config['max_guests'] = max(1, intval($_POST['bbe_max_guests']));
+        }
+
+        if (isset($_POST['bbe_min_nights'])) {
+            $config['min_nights'] = max(1, intval($_POST['bbe_min_nights']));
+        }
+
+        $this->plugin->properties->update($property_id, $config);
 
         // Feeds.
         $this->save_feeds($post_id);
