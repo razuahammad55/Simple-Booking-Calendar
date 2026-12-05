@@ -40,7 +40,6 @@ class BBE_Settings {
     public function defaults() {
         return array(
             'admin_email'              => get_option('admin_email'),
-            'calendar_title'           => __('Book Your Stay', 'bluebird-booking'),
             'business_name'            => get_bloginfo('name'),
             'min_advance_days'         => 0,
             'max_advance_days'         => 365,
@@ -107,7 +106,6 @@ class BBE_Settings {
                     }
                     break;
 
-                case 'calendar_title':
                 case 'business_name':
                 case 'email_sender_name':
                 case 'date_format':

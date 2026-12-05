@@ -78,6 +78,7 @@
         // The whole selection logic reads this map, never the DOM.
         this.days = {};
         this.months = {};
+        this.inflight = {};
 
         this.calBody = root.querySelector('#bbe-cal-body');
         this.calMonth = root.querySelector('#bbe-cal-month');
@@ -99,6 +100,9 @@
         this.bind();
         this.indexMonth();
         this.refreshSummary();
+
+        // The first month is server-rendered, so warm the neighbours here.
+        this.prefetchNeighbours();
     }
 
     Booking.prototype.bind = function () {
@@ -247,55 +251,14 @@
             return;
         }
 
-        if (this.loading) {
-            this.loading.hidden = false;
-        }
+        // Paint the shell at once so navigation never feels stalled.
+        this.showSkeleton(y, m);
 
-        // Abort a request that is still running: only the newest month matters.
-        if (this.pending && this.pending.abort) {
-            this.pending.abort();
-        }
-
-        var body = new URLSearchParams();
-        body.append('action', 'bbe_get_calendar');
-        body.append('nonce', nonce);
-        body.append('suite', this.suite);
-        body.append('year', y);
-        body.append('month', m);
-
-        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        this.pending = controller;
-
-        fetch(ajaxUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: body.toString(),
-            signal: controller ? controller.signal : undefined
-        })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-                if (!res || !res.success || !res.data) {
-                    return;
-                }
-
-                self.months[res.data.year + '-' + res.data.month] = res.data;
-                self.renderMonth(res.data);
-            })
-            .catch(function (error) {
-                if (error && error.name === 'AbortError') {
-                    return;
-                }
-                self.showResult('error', text('error', 'Something went wrong. Please refresh and try again.'));
-            })
-            .finally(function () {
-                if (self.loading) {
-                    self.loading.hidden = true;
-                }
-                if (self.pending === controller) {
-                    self.pending = null;
-                }
-            });
+        this.fetchMonth(y, m, false).then(function (data) {
+            if (data) {
+                self.renderMonth(data);
+            }
+        });
     };
 
     Booking.prototype.renderMonth = function (data) {
@@ -314,15 +277,196 @@
 
         this.indexMonth();
         this.paintSelection();
+        this.prefetchNeighbours();
+    };
+
+    /**
+     * Quietly fetch the months either side so the arrows are instant.
+     * Runs in idle time and never blocks the UI.
+     */
+    Booking.prototype.prefetchNeighbours = function () {
+        var self = this;
+
+        var run = function () {
+            [-1, 1].forEach(function (step) {
+                var m = self.month + step;
+                var y = self.year;
+
+                if (m > 12) {
+                    m = 1;
+                    y += 1;
+                } else if (m < 1) {
+                    m = 12;
+                    y -= 1;
+                }
+
+                self.fetchMonth(y, m, true);
+            });
+        };
+
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(run, { timeout: 1200 });
+        } else {
+            window.setTimeout(run, 60);
+        }
+    };
+
+    /**
+     * Fetch a month into the cache. Returns a promise.
+     *
+     * @param {number}  y       Year.
+     * @param {number}  m       Month.
+     * @param {boolean} quiet   Suppress the spinner (background prefetch).
+     */
+    Booking.prototype.fetchMonth = function (y, m, quiet) {
+        var self = this;
+        var key = y + '-' + m;
+
+        if (!this.suite) {
+            return Promise.resolve(null);
+        }
+
+        if (this.months[key]) {
+            return Promise.resolve(this.months[key]);
+        }
+
+        // A prefetch may already be fetching this month. Hand back the same
+        // promise so a click renders as soon as it lands instead of waiting on
+        // a second request that never comes.
+        if (this.inflight[key]) {
+            if (!quiet && this.loading) {
+                this.loading.hidden = false;
+            }
+
+            return this.inflight[key];
+        }
+
+        var body = new URLSearchParams();
+        body.append('action', 'bbe_get_calendar');
+        body.append('nonce', nonce);
+        body.append('suite', this.suite);
+        body.append('year', y);
+        body.append('month', m);
+
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+
+        if (!quiet && this.loading) {
+            this.loading.hidden = false;
+        }
+
+        // Only one visible request at a time; background ones may overlap.
+        if (!quiet && this.pending && this.pending.abort) {
+            this.pending.abort();
+        }
+
+        if (!quiet) {
+            this.pending = controller;
+        }
+
+        var request = fetch(ajaxUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body.toString(),
+            signal: controller ? controller.signal : undefined
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                delete self.inflight[key];
+
+                if (!res || !res.success || !res.data) {
+                    return null;
+                }
+
+                self.months[res.data.year + '-' + res.data.month] = res.data;
+
+                return res.data;
+            })
+            .catch(function (error) {
+                delete self.inflight[key];
+
+                if (error && error.name === 'AbortError') {
+                    return null;
+                }
+
+                if (!quiet) {
+                    self.showResult('error', text('error', 'Something went wrong. Please refresh and try again.'));
+                }
+
+                return null;
+            })
+            .finally(function () {
+                delete self.inflight[key];
+
+                if (!quiet && self.loading) {
+                    self.loading.hidden = true;
+                }
+                if (!quiet && self.pending === controller) {
+                    self.pending = null;
+                }
+            });
+
+        this.inflight[key] = request;
+
+        return request;
+    };
+
+    /**
+     * Instant paint for a month whose data has not arrived yet: the real
+     * weekday header plus greyed placeholders, so the arrows respond at once.
+     */
+    Booking.prototype.showSkeleton = function (y, m) {
+        var names = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+            'August', 'September', 'October', 'November', 'December'];
+        var dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        var names2 = dow;
+
+        this.calMonth.textContent = names[m - 1] + ' ' + y;
+
+        var first = new Date(y, m - 1, 1).getDay();
+        var total = new Date(y, m, 0).getDate();
+        var html = '<table class="bbe-calendar is-loading" role="grid"><thead><tr>';
+
+        for (var i = 0; i < 7; i++) {
+            html += '<th scope="col">' + names2[i] + '</th>';
+        }
+
+        html += '</tr></thead><tbody><tr>';
+
+        for (var b = 0; b < first; b++) {
+            html += '<td class="bbe-cal-cell is-empty"></td>';
+        }
+
+        var col = first;
+
+        for (var d = 1; d <= total; d++) {
+            html += '<td class="bbe-cal-cell is-placeholder"></td>';
+
+            col++;
+            if (col === 7) {
+                html += '</tr>';
+                col = 0;
+                if (d < total) {
+                    html += '<tr>';
+                }
+            }
+        }
+
+        while (col > 0 && col < 7) {
+            html += '<td class="bbe-cal-cell is-empty"></td>';
+            col++;
+        }
+
+        html += '</tr></tbody></table>';
+
+        this.calBody.innerHTML = html;
+        this.days = {};
+        this.paintSelection();
     };
 
     /* ----------------------------------------------------------- selection */
 
     Booking.prototype.pickDate = function (date) {
-        if (this.busy) {
-            return;
-        }
-
         var day = toDay(date);
         this.clearResult();
 
@@ -355,7 +499,12 @@
             return;
         }
 
-        this.confirmRange(date);
+        // The whole month is already indexed, so every night in the range has
+        // been verified locally. Confirm instantly and let the server's
+        // authoritative check happen at submit time — no round trip, no wait.
+        this.checkOut = date;
+        this.paintSelection();
+        this.refreshSummary();
     };
 
     Booking.prototype.minStayMessage = function () {
@@ -371,47 +520,6 @@
         this.checkOut = '';
         this.paintSelection();
         this.refreshSummary();
-    };
-
-    Booking.prototype.confirmRange = function (date) {
-        var self = this;
-        var body = new URLSearchParams();
-
-        body.append('action', 'bbe_check_availability');
-        body.append('nonce', nonce);
-        body.append('suite', this.suite);
-        body.append('check_in', this.checkIn);
-        body.append('check_out', date);
-
-        this.busy = true;
-
-        fetch(ajaxUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: body.toString()
-        })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-                if (res && res.success) {
-                    self.checkOut = date;
-                    self.paintSelection();
-                    self.refreshSummary();
-                    return;
-                }
-
-                self.showResult('warn', (res && res.data && res.data.message) || text('unavailable', 'Those dates are not available.'));
-            })
-            .catch(function () {
-                // A failed pre-check must not strand the guest; submit
-                // validates authoritatively.
-                self.checkOut = date;
-                self.paintSelection();
-                self.refreshSummary();
-            })
-            .finally(function () {
-                self.busy = false;
-            });
     };
 
     Booking.prototype.resetSelection = function () {

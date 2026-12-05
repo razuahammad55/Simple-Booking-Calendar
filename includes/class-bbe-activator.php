@@ -131,7 +131,6 @@ class BBE_Activator {
         $defaults = array(
             /* General */
             'admin_email'              => get_option('admin_email'),
-            'calendar_title'           => __('Book Your Stay', 'bluebird-booking'),
             'business_name'            => get_bloginfo('name'),
 
             /* Booking rules */

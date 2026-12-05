@@ -107,7 +107,7 @@
 .bbe-cal-pane {
     display: flex;
     flex-direction: column;
-    padding: 30px 30px 20px;
+    padding: 28px 28px 22px;
     border-right: 1px solid var(--bbe-line);
     background: var(--bbe-bg);
 }
@@ -195,7 +195,10 @@
 
 .bbe-cal-body {
     position: relative;
-    flex: 1;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
 }
 
 /* ---- the grid ---- */
@@ -246,6 +249,16 @@
 /* Available: white cell with a hairline border (as in the design) */
 .bbe-cal-cell.is-available {
     cursor: pointer;
+}
+
+/* Booked, synced, blocked, past and out-of-range days: explicitly forbidden */
+.bbe-cal-cell.is-booked,
+.bbe-cal-cell.is-blocked,
+.bbe-cal-cell.is-synced,
+.bbe-cal-cell.is-pending,
+.bbe-cal-cell.is-past,
+.bbe-cal-cell.is-placeholder {
+    cursor: not-allowed;
 }
 
 .bbe-cal-cell.is-available .bbe-day {
@@ -307,6 +320,17 @@
 .bbe-cal-cell.is-today.is-selected .bbe-day,
 .bbe-cal-cell.is-today.is-range .bbe-day {
     box-shadow: none;
+}
+
+.bbe-cal-cell.is-placeholder .bbe-day,
+.bbe-cal-cell.is-placeholder {
+    background: var(--bbe-bg-soft);
+    border-radius: var(--bbe-radius-sm);
+    opacity: .55;
+}
+
+.bbe-calendar.is-loading {
+    opacity: .9;
 }
 
 .bbe-cal-placeholder {
@@ -390,12 +414,17 @@
     box-shadow: inset 0 0 0 1px #e0e1e3;
 }
 
+.bbe-price {
+    text-align: right;
+    flex-shrink: 0;
+    padding-top: 4px;
+}
+
 .bbe-cal-min {
-    margin: 14px 0 0;
-    padding-top: 14px;
-    border-top: 1px solid var(--bbe-line);
-    font-size: 13px;
+    margin: 2px 0 0;
+    font-size: 12.5px;
     color: var(--bbe-ink-soft);
+    white-space: nowrap;
 }
 
 /* -------------------------------------------------------------- form pane */
@@ -403,8 +432,8 @@
 .bbe-form-pane {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    padding: 30px;
+    gap: 15px;
+    padding: 28px;
     background: var(--bbe-bg);
 }
 
@@ -516,6 +545,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+    flex: 1 1 auto;
 }
 
 .bbe-request-form[hidden] {
@@ -561,7 +591,8 @@
 }
 
 .bbe-input textarea {
-    min-height: 78px;
+    min-height: 58px;
+    height: 58px;
     resize: vertical;
 }
 
@@ -650,6 +681,8 @@
 
 .bbe-form-note {
     margin: 0;
+    margin-top: auto;
+    padding-top: 4px;
     font-size: 12.5px;
     color: var(--bbe-ink-soft);
     text-align: center;

@@ -41,10 +41,6 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
      data-rate="<?php echo esc_attr($rate); ?>"
      data-max-guests="<?php echo esc_attr($max_guests); ?>">
 
-    <?php if ($title !== '') : ?>
-        <h2 class="bbe-booking-title"><?php echo esc_html($title); ?></h2>
-    <?php endif; ?>
-
     <?php if ($show_selector) : ?>
         <div class="bbe-selector">
             <label for="bbe-suite-select"><?php esc_html_e('Choose your suite', 'bluebird-booking'); ?></label>
@@ -121,15 +117,6 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                     </div>
                 </div>
 
-                <p class="bbe-cal-min">
-                    <?php
-                    printf(
-                        /* translators: %d: nights */
-                        esc_html(_n('%d-night minimum stay', '%d-night minimum stay', $min_nights, 'bluebird-booking')),
-                        $min_nights
-                    );
-                    ?>
-                </p>
             </section>
 
             <!-- ============================== Form ============================== -->
@@ -139,11 +126,22 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                         <h3 class="bbe-form-title"><?php esc_html_e('Request a Stay', 'bluebird-booking'); ?></h3>
                         <p class="bbe-form-sub"><?php esc_html_e('Owner confirms within 24 hours', 'bluebird-booking'); ?></p>
                     </div>
-                    <?php if ($rate > 0) : ?>
-                        <div class="bbe-rate">
-                            <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
-                        </div>
-                    <?php endif; ?>
+                    <div class="bbe-price">
+                        <?php if ($rate > 0) : ?>
+                            <div class="bbe-rate">
+                                <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
+                            </div>
+                        <?php endif; ?>
+                        <p class="bbe-cal-min">
+                            <?php
+                            printf(
+                                /* translators: %d: nights */
+                                esc_html(_n('%d-night minimum stay', '%d-night minimum stay', $min_nights, 'bluebird-booking')),
+                                $min_nights
+                            );
+                            ?>
+                        </p>
+                    </div>
                 </header>
 
                 <div class="bbe-summary" id="bbe-summary">

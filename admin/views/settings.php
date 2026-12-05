@@ -170,10 +170,6 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                     <span><?php esc_html_e('Expire pending requests after (hours)', 'bluebird-booking'); ?></span>
                     <input type="number" min="1" name="pending_expiration_hours" value="<?php echo esc_attr($settings['pending_expiration_hours']); ?>">
                 </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Calendar title', 'bluebird-booking'); ?></span>
-                    <input type="text" name="calendar_title" value="<?php echo esc_attr($settings['calendar_title']); ?>">
-                </label>
             </div>
 
             <div class="bbe-toggles">

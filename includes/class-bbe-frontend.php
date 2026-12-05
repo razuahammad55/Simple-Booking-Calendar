@@ -213,7 +213,6 @@ class BBE_Frontend {
 
         return $content . $this->render_calendar(array(
             'suite' => $this->plugin->properties->get_public_key($property),
-            'title' => __('Check availability', 'bluebird-booking'),
         ));
     }
 
@@ -222,7 +221,6 @@ class BBE_Frontend {
      *
      * Attributes:
      *  - suite    : slug or ID of a suite (single-suite mode)
-     *  - title    : override the heading
      *  - selector : "1" to force a suite dropdown
      *  - auto     : "1" (default) to resolve the suite from the current post
      *               when no suite attribute is given. This is what makes one
@@ -248,7 +246,6 @@ class BBE_Frontend {
 
         $atts = shortcode_atts(array(
             'suite'    => '',
-            'title'    => '',
             'selector' => '',
             'auto'     => '1',
         ), $atts, 'bluebird_booking');
@@ -273,8 +270,6 @@ class BBE_Frontend {
 
         $all_suites = $this->plugin->properties->get_all(true);
         $show_selector = ($property === null && count($all_suites) > 1);
-
-        $title = $atts['title'] !== '' ? $atts['title'] : (!empty($settings['calendar_title']) ? $settings['calendar_title'] : __('Book Your Stay', 'bluebird-booking'));
 
         $year  = intval(current_time('Y'));
         $month = intval(current_time('n'));
