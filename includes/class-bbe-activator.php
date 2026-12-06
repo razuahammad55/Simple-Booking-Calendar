@@ -150,7 +150,7 @@ class BBE_Activator {
             'calendar_start_month'     => 'current',
 
             /* Colours */
-            'brand_accent'             => '#1f4e5f',
+            'brand_accent'             => '#2c3b91',
 
             /* Notifications */
             'enable_admin_notifications'  => 1,

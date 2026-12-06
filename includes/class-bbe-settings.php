@@ -53,7 +53,7 @@ class BBE_Settings {
             'date_format'              => 'F j, Y',
             'first_day_of_week'        => 0,
             'calendar_start_month'     => 'current',
-            'brand_accent'             => '#1f4e5f',
+            'brand_accent'             => '#2c3b91',
             'enable_admin_notifications'  => 1,
             'enable_guest_notifications'  => 1,
             'enable_status_notifications' => 1,

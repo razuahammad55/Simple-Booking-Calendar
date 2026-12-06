@@ -54,8 +54,22 @@ $today          = current_time('Y-m-d');
     <tbody>
         <?php
         $cells = array();
-        for ($i = 0; $i < $leading_blanks; $i++) {
-            $cells[] = '<td class="bbe-cal-cell is-empty"></td>';
+
+        // Leading days borrowed from the previous month, shown greyed so the
+        // first week reads as a real week (matches the approved design).
+        if ($leading_blanks > 0) {
+            $prev_month_ts = strtotime(sprintf('%04d-%02d-01', $year, $month) . ' -1 month');
+            $prev_total    = intval(gmdate('t', $prev_month_ts));
+            $prev_month    = intval(gmdate('n', $prev_month_ts));
+            $prev_year     = intval(gmdate('Y', $prev_month_ts));
+
+            for ($i = $leading_blanks; $i > 0; $i--) {
+                $num  = $prev_total - $i + 1;
+                $date = sprintf('%04d-%02d-%02d', $prev_year, $prev_month, $num);
+
+                $cells[] = '<td class="bbe-cal-cell is-past is-muted" data-date="' . esc_attr($date) . '" aria-hidden="true">'
+                    . '<span class="bbe-day">' . esc_html($num) . '</span></td>';
+            }
         }
 
         for ($day = 1; $day <= $total_days; $day++) {
@@ -114,9 +128,19 @@ $today          = current_time('Y-m-d');
         }
 
         if (!empty($cells)) {
+            $next_month_ts = strtotime(sprintf('%04d-%02d-01', $year, $month) . ' +1 month');
+            $next_month    = intval(gmdate('n', $next_month_ts));
+            $next_year     = intval(gmdate('Y', $next_month_ts));
+            $num           = 1;
+
             while (count($cells) < 7) {
-                $cells[] = '<td class="bbe-cal-cell is-empty"></td>';
+                $date    = sprintf('%04d-%02d-%02d', $next_year, $next_month, $num);
+                $cells[] = '<td class="bbe-cal-cell is-past is-muted" data-date="' . esc_attr($date) . '" aria-hidden="true">'
+                    . '<span class="bbe-day">' . esc_html($num) . '</span></td>';
+
+                $num++;
             }
+
             echo '<tr>' . implode('', $cells) . '</tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
         }
         ?>
