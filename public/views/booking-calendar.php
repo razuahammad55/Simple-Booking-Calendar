@@ -117,6 +117,7 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                         <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
+                        <span><i class="bbe-dot bbe-dot-unavailable"></i><?php esc_html_e('Unavailable', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
                     </div>
 
@@ -134,20 +135,44 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                 </div>
 
                 <div class="bbe-cal-watermark" aria-hidden="true">
-                    <svg viewBox="0 0 460 120" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M0 118c40-14 78-8 118-22s74-8 116-22 84-6 128-20 66-10 98-16"/>
-                        <path d="M0 112c46-10 82-4 122-18s72-10 116-24 88-4 130-18 62-8 92-14" opacity=".55"/>
-                        <path d="M118 92V58l74-30 74 30v34z" opacity=".9"/>
-                        <path d="M104 60l88-38 88 38" opacity=".9"/>
-                        <rect x="136" y="64" width="18" height="16" rx="2"/>
-                        <rect x="170" y="64" width="18" height="16" rx="2"/>
-                        <rect x="204" y="64" width="18" height="16" rx="2"/>
-                        <rect x="238" y="64" width="18" height="16" rx="2"/>
-                        <path d="M180 92V76h22v16" />
-                        <path d="M96 92c-6-14 12-24 22-14 4-12 24-12 28 2 10-2 16 6 16 12" opacity=".7"/>
-                        <path d="M300 92c-4-16 16-26 26-14 4-12 26-10 28 4 12-2 18 6 18 10" opacity=".6"/>
-                        <path d="M330 92V70m0 0l-10 12m10-12l10 12" opacity=".6"/>
+                    <!-- Layered waves fill the bottom of the panel; the house sits on them. -->
+                    <svg viewBox="0 0 560 190" preserveAspectRatio="none" focusable="false">
+                        <defs>
+                            <linearGradient id="bbe-wave-1" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#dfe6f6"/>
+                                <stop offset="100%" stop-color="#c9d5ee"/>
+                            </linearGradient>
+                            <linearGradient id="bbe-wave-2" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stop-color="#eef2fb"/>
+                                <stop offset="100%" stop-color="#dbe4f5"/>
+                            </linearGradient>
+                        </defs>
+
+                        <path d="M0 118 C 90 74, 170 150, 268 120 C 356 93, 430 142, 560 104 L560 190 L0 190 Z" fill="url(#bbe-wave-2)"/>
+                        <path d="M0 146 C 104 112, 186 172, 292 146 C 396 120, 470 162, 560 138 L560 190 L0 190 Z" fill="url(#bbe-wave-1)"/>
                     </svg>
+
+                    <div class="bbe-cal-house">
+                        <svg viewBox="0 0 240 150" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                            <!-- main house -->
+                            <path d="M56 128V76l64-34 64 34v52"/>
+                            <path d="M44 78l76-40 76 40"/>
+                            <rect x="72" y="86" width="20" height="18" rx="2"/>
+                            <rect x="104" y="86" width="20" height="18" rx="2"/>
+                            <rect x="136" y="86" width="20" height="18" rx="2"/>
+                            <rect x="72" y="112" width="20" height="16" rx="2"/>
+                            <path d="M110 128v-20h22v20"/>
+                            <!-- dormer -->
+                            <path d="M108 60V44h18v22"/>
+                            <path d="M104 44l13-10 13 10"/>
+                            <!-- porch -->
+                            <path d="M84 128v-8h64v8"/>
+                            <!-- trees -->
+                            <path d="M36 130v-20m0 0l-11 14m11-14l11 14m-11-26l-8 12m8-12l8 12"/>
+                            <path d="M206 130v-26m0 0l-12 16m12-16l12 16m-12-30l-9 14m9-14l9 14"/>
+                            <path d="M20 132c-4-10 8-17 15-10 3-9 17-8 20 2 7-1 11 4 11 8" stroke-width="1.8"/>
+                        </svg>
+                    </div>
                 </div>
             </section>
 
