@@ -82,7 +82,7 @@ class BBE_Notifications {
 
         return array(
             'name'   => !empty($settings['business_name']) ? $settings['business_name'] : get_bloginfo('name'),
-            'accent' => !empty($settings['brand_accent']) ? $settings['brand_accent'] : '#1f4e5f',
+            'accent' => !empty($settings['brand_accent']) ? $settings['brand_accent'] : '#2c3b91',
             'url'    => home_url('/'),
         );
     }
@@ -136,7 +136,7 @@ class BBE_Notifications {
     /**
      * Shared detail table rows.
      */
-    private function details_table($booking, $property, $include_guest = false, $accent = '#1f4e5f') {
+    private function details_table($booking, $property, $include_guest = false, $accent = '#2c3b91') {
         $rows = array();
 
         if ($property) {

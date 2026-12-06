@@ -2,8 +2,9 @@
 /**
  * Frontend: booking calendar + request form.
  *
- * The layout mirrors the approved design exactly: a bordered card holding the
- * availability calendar on the left and the reservation form on the right.
+ * Layout mirrors the approved design: a navy header band on the calendar side,
+ * a four-state legend, a bordered day grid with a watermark, and a form panel
+ * with an icon header, a check-in/check-out summary and a price total.
  *
  * @var object|null $property       Resolved suite (null = show selector).
  * @var array       $all_suites     All enabled suites.
@@ -11,7 +12,6 @@
  * @var int         $year
  * @var int         $month
  * @var array       $availability   Month availability map.
- * @var string      $title
  * @var array       $settings
  *
  * @package Bluebird_Booking
@@ -28,8 +28,8 @@ $currency   = !empty($settings['currency_symbol']) ? $settings['currency_symbol'
 $max_guests = $property ? max(1, intval($property->max_guests)) : 0;
 $rate       = $property ? get_post_meta($property->post_id, BBE_CPT::META_RATE, true) : '';
 $rate       = is_numeric($rate) ? (float) $rate : 0;
-// Same rule the server enforces — one source of truth, so the label and the
-// validation can never disagree.
+
+// Same rule the server enforces, so the label and the validation agree.
 $min_nights = $this->plugin->bookings->min_nights_for($property);
 ?>
 <div class="bbe-booking"
@@ -72,92 +72,159 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
     <?php endif; ?>
 
     <div class="bbe-booking-shell" <?php echo ($property || $show_selector) ? '' : 'hidden'; ?>>
-
         <div class="bbe-booking-grid">
 
             <!-- ============================ Calendar ============================ -->
             <section class="bbe-cal-pane" aria-label="<?php esc_attr_e('Availability calendar', 'bluebird-booking'); ?>">
+
                 <header class="bbe-cal-head">
-                    <div>
+                    <div class="bbe-cal-head-left">
+                        <span class="bbe-cal-icon" aria-hidden="true">
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                                <rect x="3" y="5" width="18" height="16" rx="3"/>
+                                <path d="M8 3v4M16 3v4M3 10h18"/>
+                                <circle cx="8.5" cy="14.5" r="1.1" fill="currentColor" stroke="none"/>
+                                <circle cx="12" cy="14.5" r="1.1" fill="currentColor" stroke="none"/>
+                                <circle cx="15.5" cy="14.5" r="1.1" fill="currentColor" stroke="none"/>
+                                <circle cx="8.5" cy="17.8" r="1.1" fill="currentColor" stroke="none"/>
+                                <circle cx="12" cy="17.8" r="1.1" fill="currentColor" stroke="none"/>
+                            </svg>
+                        </span>
+                        <span class="bbe-cal-divider" aria-hidden="true"></span>
                         <h3 class="bbe-cal-month" id="bbe-cal-month"><?php echo esc_html($month_label); ?></h3>
-                        <p class="bbe-cal-sub"><?php esc_html_e('Select your check-in and check-out dates', 'bluebird-booking'); ?></p>
                     </div>
 
                     <div class="bbe-cal-controls">
                         <button type="button" class="bbe-link-btn" id="bbe-clear-dates">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                                <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>
+                            </svg>
                             <?php esc_html_e('Clear Dates', 'bluebird-booking'); ?>
                         </button>
                         <button type="button" class="bbe-cal-nav" data-dir="prev" aria-label="<?php esc_attr_e('Previous month', 'bluebird-booking'); ?>">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
                         </button>
                         <button type="button" class="bbe-cal-nav" data-dir="next" aria-label="<?php esc_attr_e('Next month', 'bluebird-booking'); ?>">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
                         </button>
                     </div>
                 </header>
 
-                <div class="bbe-result bbe-cal-result" id="bbe-cal-result" hidden role="status" aria-live="polite"></div>
+                <div class="bbe-cal-main">
+                    <div class="bbe-result bbe-cal-result" id="bbe-cal-result" hidden role="status" aria-live="polite"></div>
 
-                <div class="bbe-legend bbe-legend-top">
-                    <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
-                    <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
-                    <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
-                    <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
-                </div>
+                    <div class="bbe-legend">
+                        <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
+                        <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
+                        <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
+                        <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
+                    </div>
 
-                <div class="bbe-cal-body" id="bbe-cal-body">
-                    <?php if ($property && !empty($availability)) : ?>
-                        <?php include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php'; ?>
-                    <?php else : ?>
-                        <div class="bbe-cal-placeholder"><?php esc_html_e('Select a suite to see availability.', 'bluebird-booking'); ?></div>
-                    <?php endif; ?>
+                    <div class="bbe-cal-body" id="bbe-cal-body">
+                        <?php if ($property && !empty($availability)) : ?>
+                            <?php include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php'; ?>
+                        <?php else : ?>
+                            <div class="bbe-cal-placeholder"><?php esc_html_e('Select a suite to see availability.', 'bluebird-booking'); ?></div>
+                        <?php endif; ?>
 
-                    <div class="bbe-cal-loading" id="bbe-cal-loading" hidden>
-                        <span class="bbe-spinner" aria-hidden="true"></span>
+                        <div class="bbe-cal-loading" id="bbe-cal-loading" hidden>
+                            <span class="bbe-spinner" aria-hidden="true"></span>
+                        </div>
                     </div>
                 </div>
 
+                <div class="bbe-cal-watermark" aria-hidden="true">
+                    <svg viewBox="0 0 460 120" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M0 118c40-14 78-8 118-22s74-8 116-22 84-6 128-20 66-10 98-16"/>
+                        <path d="M0 112c46-10 82-4 122-18s72-10 116-24 88-4 130-18 62-8 92-14" opacity=".55"/>
+                        <path d="M118 92V58l74-30 74 30v34z" opacity=".9"/>
+                        <path d="M104 60l88-38 88 38" opacity=".9"/>
+                        <rect x="136" y="64" width="18" height="16" rx="2"/>
+                        <rect x="170" y="64" width="18" height="16" rx="2"/>
+                        <rect x="204" y="64" width="18" height="16" rx="2"/>
+                        <rect x="238" y="64" width="18" height="16" rx="2"/>
+                        <path d="M180 92V76h22v16" />
+                        <path d="M96 92c-6-14 12-24 22-14 4-12 24-12 28 2 10-2 16 6 16 12" opacity=".7"/>
+                        <path d="M300 92c-4-16 16-26 26-14 4-12 26-10 28 4 12-2 18 6 18 10" opacity=".6"/>
+                        <path d="M330 92V70m0 0l-10 12m10-12l10 12" opacity=".6"/>
+                    </svg>
+                </div>
             </section>
 
             <!-- ============================== Form ============================== -->
             <section class="bbe-form-pane" aria-label="<?php esc_attr_e('Reservation request', 'bluebird-booking'); ?>">
                 <header class="bbe-form-head">
-                    <div>
-                        <h3 class="bbe-form-title"><?php esc_html_e('Request a Stay', 'bluebird-booking'); ?></h3>
+                    <div class="bbe-form-head-text">
+                        <h3 class="bbe-form-title"><?php esc_html_e('Request A Stay', 'bluebird-booking'); ?></h3>
                         <p class="bbe-form-sub"><?php esc_html_e('Owner confirms within 24 hours', 'bluebird-booking'); ?></p>
                     </div>
-                    <div class="bbe-price">
-                        <?php if ($rate > 0) : ?>
-                            <div class="bbe-rate">
-                                <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
-                            </div>
-                        <?php endif; ?>
-                        <p class="bbe-cal-min">
-                            <?php
-                            printf(
-                                /* translators: %d: nights */
-                                esc_html(_n('%d-night minimum stay', '%d-night minimum stay', $min_nights, 'bluebird-booking')),
-                                $min_nights
-                            );
-                            ?>
-                        </p>
+
+                    <div class="bbe-price-badge">
+                        <span class="bbe-price-badge-icon" aria-hidden="true">
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                                <path d="M3 18v-7m0 7h18m0 0v-4a2 2 0 0 0-2-2h-7"/>
+                                <path d="M3 11h6a2 2 0 0 1 2 2v2"/>
+                                <circle cx="7" cy="8.5" r="2.2"/>
+                            </svg>
+                        </span>
+                        <span class="bbe-price-badge-text">
+                            <?php if ($rate > 0) : ?>
+                                <span class="bbe-rate">
+                                    <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
+                                </span>
+                            <?php endif; ?>
+                            <span class="bbe-cal-min">
+                                <?php
+                                printf(
+                                    /* translators: %d: nights */
+                                    esc_html(_n('%d night minimum stay', '%d nights minimum stay', $min_nights, 'bluebird-booking')),
+                                    $min_nights
+                                );
+                                ?>
+                            </span>
+                        </span>
                     </div>
                 </header>
 
                 <div class="bbe-summary" id="bbe-summary">
                     <div class="bbe-summary-cols">
                         <div class="bbe-summary-col">
-                            <span class="bbe-summary-label"><?php esc_html_e('Check-in', 'bluebird-booking'); ?></span>
-                            <strong id="bbe-sum-in"><?php esc_html_e('Select date', 'bluebird-booking'); ?></strong>
+                            <span class="bbe-summary-icon" aria-hidden="true">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                                    <rect x="3" y="5" width="18" height="16" rx="3"/>
+                                    <path d="M8 3v4M16 3v4M3 10h18"/>
+                                    <circle cx="9" cy="15" r="1.1" fill="currentColor" stroke="none"/>
+                                    <circle cx="13" cy="15" r="1.1" fill="currentColor" stroke="none"/>
+                                </svg>
+                            </span>
+                            <span class="bbe-summary-field">
+                                <span class="bbe-summary-label"><?php esc_html_e('Check-in', 'bluebird-booking'); ?></span>
+                                <strong id="bbe-sum-in"><?php esc_html_e('Select date', 'bluebird-booking'); ?></strong>
+                            </span>
                         </div>
                         <div class="bbe-summary-col">
-                            <span class="bbe-summary-label"><?php esc_html_e('Check-out', 'bluebird-booking'); ?></span>
-                            <strong id="bbe-sum-out"><?php esc_html_e('Select date', 'bluebird-booking'); ?></strong>
+                            <span class="bbe-summary-icon" aria-hidden="true">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+                                    <rect x="3" y="5" width="18" height="16" rx="3"/>
+                                    <path d="M8 3v4M16 3v4M3 10h18"/>
+                                    <path d="m9.5 16 2 2 3.5-3.5"/>
+                                </svg>
+                            </span>
+                            <span class="bbe-summary-field">
+                                <span class="bbe-summary-label"><?php esc_html_e('Check-out', 'bluebird-booking'); ?></span>
+                                <strong id="bbe-sum-out"><?php esc_html_e('Select date', 'bluebird-booking'); ?></strong>
+                            </span>
                         </div>
                     </div>
-                    <div class="bbe-summary-total" id="bbe-summary-total" hidden>
-                        <span id="bbe-total-label"></span>
-                        <strong id="bbe-total-amount"></strong>
+
+                    <div class="bbe-summary-total" id="bbe-summary-total">
+                        <span class="bbe-summary-total-left">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                                <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>
+                            </svg>
+                            <span id="bbe-total-label"><?php esc_html_e('Select dates to see the total', 'bluebird-booking'); ?></span>
+                        </span>
+                        <strong id="bbe-total-amount">&mdash;</strong>
                     </div>
                 </div>
 
@@ -168,53 +235,86 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                     <input type="hidden" name="check_out" id="bbe-field-out" value="">
 
                     <label class="bbe-input">
-                        <span><?php esc_html_e('Full name', 'bluebird-booking'); ?></span>
-                        <input type="text" name="guest_name" autocomplete="name" placeholder="<?php esc_attr_e('Clara Vance', 'bluebird-booking'); ?>" required>
+                        <span class="bbe-input-label"><?php esc_html_e('Full name', 'bluebird-booking'); ?></span>
+                        <span class="bbe-input-wrap">
+                            <svg class="bbe-input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                                <circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c.8-3.8 3.9-6 7.5-6s6.7 2.2 7.5 6"/>
+                            </svg>
+                            <input type="text" name="guest_name" autocomplete="name" placeholder="<?php esc_attr_e('Clara Vance', 'bluebird-booking'); ?>" required>
+                        </span>
                     </label>
 
                     <label class="bbe-input">
-                        <span><?php esc_html_e('Email address', 'bluebird-booking'); ?></span>
-                        <div class="bbe-input-icon">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-                                <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>
+                        <span class="bbe-input-label"><?php esc_html_e('Email address', 'bluebird-booking'); ?></span>
+                        <span class="bbe-input-wrap">
+                            <svg class="bbe-input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                                <rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3.5 7 8.5 6 8.5-6"/>
                             </svg>
                             <input type="email" name="guest_email" autocomplete="email" placeholder="<?php esc_attr_e('clara@example.com', 'bluebird-booking'); ?>" required>
-                        </div>
+                        </span>
                     </label>
 
                     <div class="bbe-field-row">
                         <label class="bbe-input">
-                            <span><?php esc_html_e('Phone number', 'bluebird-booking'); ?></span>
-                            <input type="tel" name="guest_phone" autocomplete="tel" placeholder="(555) 234-8910" required>
+                            <span class="bbe-input-label"><?php esc_html_e('Phone number', 'bluebird-booking'); ?></span>
+                            <span class="bbe-input-wrap">
+                                <svg class="bbe-input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                                    <path d="M6.5 3.5h3l1.5 4-2 1.5a12 12 0 0 0 5 5l1.5-2 4 1.5v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2z"/>
+                                </svg>
+                                <input type="tel" name="guest_phone" autocomplete="tel" placeholder="(555) 234-8910" required>
+                            </span>
                         </label>
 
                         <label class="bbe-input">
-                            <span><?php esc_html_e('Guests', 'bluebird-booking'); ?></span>
-                            <select name="guest_count" id="bbe-guest-count">
-                                <?php
-                                $limit = $max_guests > 0 ? $max_guests : 12;
-                                for ($i = 1; $i <= $limit; $i++) {
-                                    printf(
-                                        '<option value="%1$d">%2$s</option>',
-                                        $i,
-                                        esc_html(sprintf(_n('%d Guest', '%d Guests', $i, 'bluebird-booking'), $i))
-                                    );
-                                }
-                                ?>
-                            </select>
+                            <span class="bbe-input-label"><?php esc_html_e('Guests', 'bluebird-booking'); ?></span>
+                            <span class="bbe-input-wrap">
+                                <svg class="bbe-input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                                    <circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c.7-3.5 3.3-5.5 6.5-5.5s5.8 2 6.5 5.5"/>
+                                    <path d="M16 5.2A3.2 3.2 0 0 1 16 11m1.5 3.6c2.2.5 3.6 2.3 4 5.4"/>
+                                </svg>
+                                <select name="guest_count" id="bbe-guest-count">
+                                    <?php
+                                    $limit = $max_guests > 0 ? $max_guests : 12;
+                                    for ($i = 1; $i <= $limit; $i++) {
+                                        printf(
+                                            '<option value="%1$d">%2$s</option>',
+                                            $i,
+                                            esc_html(sprintf(_n('%d Guest', '%d Guests', $i, 'bluebird-booking'), $i))
+                                        );
+                                    }
+                                    ?>
+                                </select>
+                            </span>
                         </label>
                     </div>
 
                     <label class="bbe-input">
-                        <span><?php esc_html_e('Arrival notes (optional)', 'bluebird-booking'); ?></span>
-                        <textarea name="guest_notes" rows="3" placeholder="<?php esc_attr_e('Estimated arrival time or special requests…', 'bluebird-booking'); ?>"></textarea>
+                        <span class="bbe-input-label"><?php esc_html_e('Arrival notes (optional)', 'bluebird-booking'); ?></span>
+                        <span class="bbe-input-wrap bbe-input-wrap-area">
+                            <svg class="bbe-input-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+                                <path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/>
+                                <path d="M8.5 10.5h7M8.5 14h4.5"/>
+                            </svg>
+                            <textarea name="guest_notes" rows="2" placeholder="<?php esc_attr_e('Estimated arrival time or special requests…', 'bluebird-booking'); ?>"></textarea>
+                        </span>
                     </label>
 
                     <button type="submit" class="bbe-submit" id="bbe-submit">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <rect x="3" y="5" width="18" height="16" rx="3"/>
+                            <path d="M8 3v4M16 3v4M3 10h18M8.5 15.5l2 2 4-4"/>
+                        </svg>
                         <span><?php esc_html_e('Request Reservation', 'bluebird-booking'); ?></span>
+                        <svg class="bbe-submit-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m9 6 6 6-6 6"/>
+                        </svg>
                     </button>
 
                     <p class="bbe-form-note">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 3l7 3v5.5c0 4.3-2.9 8.2-7 9.5-4.1-1.3-7-5.2-7-9.5V6z"/>
+                            <path d="m9 12 2 2 4-4"/>
+                        </svg>
                         <?php esc_html_e('No payment is collected now. Your dates are held once approved.', 'bluebird-booking'); ?>
                     </p>
                 </form>

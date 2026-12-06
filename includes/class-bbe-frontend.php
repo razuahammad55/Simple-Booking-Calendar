@@ -55,6 +55,7 @@ class BBE_Frontend {
                 'selectSuite'     => __('Please choose a suite.', 'bluebird-booking'),
                 'rangeBlocked'    => __('Those dates include a night that is already booked, so we moved your check-in to the date you picked. Please choose a new check-out date.', 'bluebird-booking'),
                 'requestSent'     => __('Request sent', 'bluebird-booking'),
+                'selectDatesForTotal' => __('Select dates to see the total', 'bluebird-booking'),
             ),
         ));
     }
@@ -73,20 +74,24 @@ class BBE_Frontend {
         $this->brand_css_done = true;
 
         $settings = $this->plugin->settings->get_all();
-        $accent   = !empty($settings['brand_accent']) ? $settings['brand_accent'] : '#1f4e5f';
+        $accent   = !empty($settings['brand_accent']) ? $settings['brand_accent'] : '#2c3b91';
 
         if (!preg_match('/^#([a-f0-9]{3}|[a-f0-9]{6})$/i', $accent)) {
             return;
         }
 
-        $ink      = $this->shade($accent, -0.22);
-        $soft     = $this->shade($accent, 0.86);
+        $ink   = $this->shade($accent, -0.22);
+        $soft  = $this->shade($accent, 0.42);
+        $wash  = $this->shade($accent, 0.93);
 
+        // Specificity above the stylesheet's own custom properties so a theme
+        // that also sets --bbe-* on body cannot win.
         $css = sprintf(
-            '.bbe-booking{--bbe-accent:%1$s;--bbe-accent-ink:%2$s;--bbe-accent-soft:%3$s}',
+            '.bbe-booking,.bbe-booking *{--bbe-accent:%1$s;--bbe-accent-ink:%2$s;--bbe-accent-soft:%3$s;--bbe-accent-wash:%4$s}',
             $accent,
             $ink,
-            $soft
+            $soft,
+            $wash
         );
 
         // Printed inline next to the widget: the shortcode usually runs after

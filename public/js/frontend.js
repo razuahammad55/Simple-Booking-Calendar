@@ -572,21 +572,24 @@
 
         var complete = !!(this.checkIn && this.checkOut);
 
+        // The total is always present in the design. Before a range is chosen
+        // it shows a dash, so the summary never changes height as the guest
+        // clicks.
         if (this.totalBox) {
-            if (complete && this.rate > 0) {
-                var nights = toDay(this.checkOut) - toDay(this.checkIn);
-                this.totalBox.hidden = false;
-
-                if (this.totalLabel) {
+            if (this.totalLabel) {
+                if (complete && this.rate > 0) {
+                    var nights = toDay(this.checkOut) - toDay(this.checkIn);
                     this.totalLabel.textContent = money(this.rate, this.currency) + ' × ' + nights + ' ' +
                         (nights === 1 ? text('night', 'night') : text('nights', 'nights'));
+                } else {
+                    this.totalLabel.textContent = text('selectDatesForTotal', 'Select dates to see the total');
                 }
+            }
 
-                if (this.totalAmount) {
-                    this.totalAmount.textContent = money(this.rate * nights, this.currency);
-                }
-            } else {
-                this.totalBox.hidden = true;
+            if (this.totalAmount) {
+                this.totalAmount.textContent = (complete && this.rate > 0)
+                    ? money(this.rate * (toDay(this.checkOut) - toDay(this.checkIn)), this.currency)
+                    : '—';
             }
         }
 
