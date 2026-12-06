@@ -15,11 +15,14 @@
     /* Brand */
     --bbe-accent: #2c3b91;
     --bbe-accent-ink: #1f2a6d;
-    --bbe-accent-soft: #a9c0e6;
-    --bbe-accent-wash: #eef2fb;
+    --bbe-accent-soft: #b9d3ea;   /* booked / synced: very light blue */
+    --bbe-booked-ink: #2b4a86;    /* booked text: dark blue */
+    --bbe-accent-wash: #eef2fb;   /* summary background */
     --bbe-yellow: #fef3d7;
     --bbe-yellow-ink: #9a7420;
-    --bbe-past-bg: #fdeaea;
+    --bbe-unavailable-bg: #fdeeee; /* very light red */
+    --bbe-unavailable-ink: #8c4a4a;
+    --bbe-unavailable-line: #f3d0d0;
 
     /* Neutrals */
     --bbe-ink: #1a2233;
@@ -76,11 +79,23 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: stretch;
+    /* Equal-height columns: both children stretch to the tallest one. */
+    grid-auto-rows: 1fr;
 }
 
 @media (max-width: 940px) {
     .bbe-booking .bbe-booking-grid {
         grid-template-columns: minmax(0, 1fr);
+        grid-auto-rows: auto;
+    }
+
+    .bbe-booking .bbe-cal-pane {
+        min-height: 0;
+        height: auto;
+    }
+
+    .bbe-booking .bbe-cal-watermark {
+        min-height: 120px;
     }
 }
 
@@ -120,6 +135,8 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    min-height: 100%;
+    height: 100%;
     background: var(--bbe-bg);
     border-right: 1px solid var(--bbe-line);
     overflow: hidden;
@@ -248,6 +265,7 @@
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
+    min-height: 0;
     padding: 18px 22px 0;
 }
 
@@ -297,15 +315,22 @@
     background: var(--bbe-accent);
 }
 
-/* Booked / Synced: pale blue */
+/* Booked / Synced: very light blue */
 .bbe-booking .bbe-dot-booked {
     background: var(--bbe-accent-soft);
 }
 
-/* Past: hatched pink */
+/* Unavailable: light red with red stripes */
+.bbe-booking .bbe-dot-unavailable {
+    background-color: var(--bbe-unavailable-bg);
+    background-image: repeating-linear-gradient(-45deg, rgba(214, 92, 92, .3) 0 3px, transparent 3px 7px);
+    border: 1px solid var(--bbe-unavailable-line);
+}
+
+/* Past: plain light grey */
 .bbe-booking .bbe-dot-past {
-    background: repeating-linear-gradient(-45deg, #fdf0f0 0 4px, #f9dede 4px 8px);
-    border: 1px solid #f3d3d3;
+    background: #f2f3f7;
+    border: 1px solid var(--bbe-line-strong);
 }
 
 /* ---- the grid ---- */
@@ -389,17 +414,29 @@
 .bbe-booking .bbe-cal-cell.is-synced .bbe-day,
 .bbe-booking .bbe-cal-cell.is-pending .bbe-day {
     background: var(--bbe-accent-soft);
-    color: #55679e;
+    color: var(--bbe-booked-ink);
     text-decoration: line-through;
     text-decoration-thickness: 1px;
     box-shadow: none;
 }
 
-/* Past: hatched pink, no strike */
+/* Past: plain light grey, muted text, no pattern (brief, section 3) */
 .bbe-booking .bbe-cal-cell.is-past .bbe-day {
-    background: repeating-linear-gradient(-45deg, #fdf2f2 0 5px, #fbe3e3 5px 10px);
-    color: #a98383;
+    background: #f2f3f7;
+    color: #b0b6c3;
     box-shadow: none;
+}
+
+/* Unavailable: very light red with subtle diagonal red stripes */
+.bbe-booking .bbe-cal-cell.is-unavailable .bbe-day {
+    background-color: var(--bbe-unavailable-bg);
+    background-image: repeating-linear-gradient(
+        -45deg,
+        rgba(214, 92, 92, .16) 0 3px,
+        transparent 3px 8px
+    );
+    color: var(--bbe-unavailable-ink);
+    box-shadow: inset 0 0 0 1px var(--bbe-unavailable-line);
 }
 
 /* Days borrowed from the neighbouring month: shown, never interactive */
@@ -489,22 +526,48 @@
     to { transform: rotate(360deg); }
 }
 
-/* ---- watermark ---- */
+/* ---- watermark: waves fill the bottom of the panel, house sits on them ---- */
 
 .bbe-booking .bbe-cal-watermark {
+    position: relative;
     display: block;
-    padding: 0 22px 6px;
+    width: 100%;
     margin-top: auto;
-    color: var(--bbe-accent);
-    opacity: .3;
+    min-height: 150px;
+    flex-shrink: 0;
     pointer-events: none;
+    overflow: hidden;
 }
 
-.bbe-booking .bbe-cal-watermark svg {
+/* Waves stretch edge to edge and anchor to the panel's bottom edge. */
+.bbe-booking .bbe-cal-watermark > svg {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.bbe-booking .bbe-cal-house {
+    position: absolute;
+    left: 50%;
+    bottom: 26px;
+    width: min(58%, 250px);
+    transform: translateX(-50%);
+    color: #8fa5cf;
+}
+
+.bbe-booking .bbe-cal-house svg {
     display: block;
     width: 100%;
     height: auto;
-    max-height: 96px;
+}
+
+/* The calendar column always fills its height, so the waves reach the bottom. */
+.bbe-booking .bbe-cal-pane {
+    min-height: 100%;
 }
 
 /* ================================================================== FORM */
@@ -764,7 +827,7 @@
     width: 100% !important;
     max-width: 100%;
     margin: 0 !important;
-    padding: 13px 14px 13px 42px !important;
+    padding: 10px 14px 10px 42px !important;
     border: 1px solid var(--bbe-line-strong) !important;
     border-radius: var(--bbe-radius-sm) !important;
     background: var(--bbe-bg) !important;
@@ -776,17 +839,17 @@
     font-weight: 400 !important;
     line-height: 1.4 !important;
     height: auto;
-    min-height: 46px;
+    min-height: 42px;
     -webkit-appearance: none;
     appearance: none;
     transition: border-color .15s ease, box-shadow .15s ease;
 }
 
 .bbe-booking .bbe-input textarea {
-    min-height: 58px !important;
-    height: 58px;
-    padding-top: 13px !important;
-    resize: vertical;
+    min-height: 44px !important;
+    height: 44px;
+    padding-top: 11px !important;
+    resize: none;
 }
 
 .bbe-booking .bbe-input select {

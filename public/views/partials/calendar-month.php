@@ -55,32 +55,31 @@ $today          = current_time('Y-m-d');
         <?php
         $cells = array();
 
-        // Leading days borrowed from the previous month, shown greyed so the
-        // first week reads as a real week (matches the approved design).
-        if ($leading_blanks > 0) {
-            $prev_month_ts = strtotime(sprintf('%04d-%02d-01', $year, $month) . ' -1 month');
-            $prev_total    = intval(gmdate('t', $prev_month_ts));
-            $prev_month    = intval(gmdate('n', $prev_month_ts));
-            $prev_year     = intval(gmdate('Y', $prev_month_ts));
-
-            for ($i = $leading_blanks; $i > 0; $i--) {
-                $num  = $prev_total - $i + 1;
-                $date = sprintf('%04d-%02d-%02d', $prev_year, $prev_month, $num);
-
-                $cells[] = '<td class="bbe-cal-cell is-past is-muted" data-date="' . esc_attr($date) . '" aria-hidden="true">'
-                    . '<span class="bbe-day">' . esc_html($num) . '</span></td>';
-            }
+        // Empty cells for the days before the 1st. No dates from the previous
+        // month are shown (design brief, section 3).
+        for ($i = 0; $i < $leading_blanks; $i++) {
+            $cells[] = '<td class="bbe-cal-cell is-empty"></td>';
         }
 
         for ($day = 1; $day <= $total_days; $day++) {
             $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
-            $info = isset($availability[$date]) ? $availability[$date] : array('status' => 'available', 'available' => true, 'past' => false);
+            $info = isset($availability[$date])
+                ? $availability[$date]
+                : array('status' => 'available', 'available' => true, 'past' => false);
+
+            // Past wins over every other status, so a date that is both past
+            // and booked reads as past.
+            $status = $info['status'];
+
+            if (!empty($info['past']) || $date < $today) {
+                $status = 'past';
+            }
 
             $classes = array('bbe-cal-cell');
 
-            switch ($info['status']) {
-                case 'available':
-                    $classes[] = 'is-available';
+            switch ($status) {
+                case 'past':
+                    $classes[] = 'is-past';
                     break;
                 case 'approved':
                     $classes[] = 'is-booked';
@@ -90,34 +89,43 @@ $today          = current_time('Y-m-d');
                     break;
                 case 'blocked':
                     $classes[] = 'is-blocked';
+
+                    // Imported ranges are labelled separately in the legend.
+                    if (!empty($info['source']) && strpos($info['source'], 'ical:') === 0) {
+                        $classes[] = 'is-synced';
+                    }
                     break;
-                case 'past':
-                    $classes[] = 'is-past';
+                case 'unavailable':
+                    $classes[] = 'is-unavailable';
                     break;
+                case 'available':
                 default:
-                    $classes[] = 'is-blocked';
+                    $classes[] = 'is-available';
+                    break;
             }
 
             if ($date === $today) {
                 $classes[] = 'is-today';
             }
 
-            // Imported ranges get their own styling so guests can tell a
-            // synced Airbnb booking from a block the owner created.
-            if ($info['status'] === 'blocked' && !empty($info['source']) && strpos($info['source'], 'ical:') === 0) {
-                $classes[] = 'is-synced';
-            }
+            $is_selectable = ($status === 'available');
 
-            $is_selectable = ($info['status'] === 'available');
-
-            $question = $info['status'] === 'available'
-                ? sprintf(__('Book %s', 'bluebird-booking'), date_i18n('F j, Y', strtotime($date)))
-                : sprintf(__('%s unavailable', 'bluebird-booking'), date_i18n('F j, Y', strtotime($date)));
+            $label = $is_selectable
+                ? sprintf(
+                    /* translators: %s: date */
+                    __('Book %s', 'bluebird-booking'),
+                    date_i18n('F j, Y', strtotime($date))
+                )
+                : sprintf(
+                    /* translators: %s: date */
+                    __('%s unavailable', 'bluebird-booking'),
+                    date_i18n('F j, Y', strtotime($date))
+                );
 
             $cells[] = '<td class="' . esc_attr(implode(' ', $classes)) . '"'
                 . ' data-date="' . esc_attr($date) . '"'
                 . ($is_selectable ? ' tabindex="0" role="gridcell"' : ' role="gridcell" aria-disabled="true"')
-                . ' aria-label="' . esc_attr($question) . '">'
+                . ' aria-label="' . esc_attr($label) . '">'
                 . '<span class="bbe-day">' . esc_html($day) . '</span>'
                 . '</td>';
 
@@ -127,18 +135,10 @@ $today          = current_time('Y-m-d');
             }
         }
 
+        // Remaining cells stay empty: never borrow days from the next month.
         if (!empty($cells)) {
-            $next_month_ts = strtotime(sprintf('%04d-%02d-01', $year, $month) . ' +1 month');
-            $next_month    = intval(gmdate('n', $next_month_ts));
-            $next_year     = intval(gmdate('Y', $next_month_ts));
-            $num           = 1;
-
             while (count($cells) < 7) {
-                $date    = sprintf('%04d-%02d-%02d', $next_year, $next_month, $num);
-                $cells[] = '<td class="bbe-cal-cell is-past is-muted" data-date="' . esc_attr($date) . '" aria-hidden="true">'
-                    . '<span class="bbe-day">' . esc_html($num) . '</span></td>';
-
-                $num++;
+                $cells[] = '<td class="bbe-cal-cell is-empty"></td>';
             }
 
             echo '<tr>' . implode('', $cells) . '</tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.

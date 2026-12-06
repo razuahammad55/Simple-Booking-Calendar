@@ -80,6 +80,10 @@
         this.months = {};
         this.inflight = {};
 
+        // day-number -> true/false, kept per month so a range spanning two
+        // months can be checked even though only one is on screen.
+        this.monthDays = {};
+
         this.calBody = root.querySelector('#bbe-cal-body');
         this.calMonth = root.querySelector('#bbe-cal-month');
         this.loading = root.querySelector('#bbe-cal-loading');
@@ -166,10 +170,32 @@
         this.calBody.querySelectorAll('.bbe-cal-cell[data-date]').forEach(function (cell) {
             self.days[toDay(cell.getAttribute('data-date'))] = cell.classList.contains('is-available');
         });
+
+        this.monthDays[this.year + '-' + this.month] = this.days;
+        this.indexedMonths = this.indexedMonths || {};
+        this.indexedMonths[this.year + '-' + this.month] = true;
     };
 
+    /**
+     * Availability for a day, looking in the rendered month first and then in
+     * every month we have already seen.
+     *
+     * @return {boolean|undefined} true free, false blocked, undefined unknown.
+     */
     Booking.prototype.isFree = function (day) {
-        return this.days[day] === true;
+        if (this.days[day] !== undefined) {
+            return this.days[day];
+        }
+
+        var months = this.monthDays || {};
+
+        for (var key in months) {
+            if (Object.prototype.hasOwnProperty.call(months, key) && months[key][day] !== undefined) {
+                return months[key][day];
+            }
+        }
+
+        return undefined;
     };
 
     /**
@@ -177,7 +203,7 @@
      */
     Booking.prototype.firstBlocked = function (from, to) {
         for (var day = from; day < to; day++) {
-            if (!this.isFree(day)) {
+            if (this.isFree(day) === false) {
                 return day;
             }
         }
@@ -186,15 +212,29 @@
     };
 
     /**
+     * Has every night in [from, to) been checked? A range that runs into a
+     * month we have never loaded cannot be verified locally.
+     */
+    Booking.prototype.allKnown = function (from, to) {
+        for (var day = from; day < to; day++) {
+            if (this.isFree(day) === undefined) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    /**
      * How far a check-out may go: the first unavailable night, or 0 when the
      * edge of the rendered month is reached (unknown is not "blocked").
      */
     Booking.prototype.limit = function (from) {
         for (var day = from + 1; day <= from + 92; day++) {
-            if (this.days[day] === false) {
+            if (this.isFree(day) === false) {
                 return day;
             }
-            if (this.days[day] === undefined) {
+            if (this.isFree(day) === undefined) {
                 return 0;
             }
         }
@@ -499,12 +539,58 @@
             return;
         }
 
-        // The whole month is already indexed, so every night in the range has
-        // been verified locally. Confirm instantly and let the server's
-        // authoritative check happen at submit time — no round trip, no wait.
+        // A range that crosses into a month we have not loaded yet cannot be
+        // verified here. Rather than block the guest, let the server decide.
+        if (!this.allKnown(start, day)) {
+            this.confirmWithServer(date);
+            return;
+        }
+
+        this.applyRange(date);
+    };
+
+    /**
+     * Apply a range. Instant: every night has already been checked locally.
+     */
+    Booking.prototype.applyRange = function (date) {
         this.checkOut = date;
         this.paintSelection();
         this.refreshSummary();
+    };
+
+    /**
+     * Ask the server to confirm a range we could not verify from cached
+     * months. Used only for cross-month selections.
+     */
+    Booking.prototype.confirmWithServer = function (date) {
+        var self = this;
+        var body = new URLSearchParams();
+
+        body.append('action', 'bbe_check_availability');
+        body.append('nonce', nonce);
+        body.append('suite', this.suite);
+        body.append('check_in', this.checkIn);
+        body.append('check_out', date);
+
+        fetch(ajaxUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body.toString()
+        })
+            .then(function (r) { return r.json(); })
+            .then(function (res) {
+                if (res && res.success) {
+                    self.applyRange(date);
+                    return;
+                }
+
+                self.showResult('warn', (res && res.data && res.data.message) || text('unavailable', 'Those dates are not available.'));
+            })
+            .catch(function () {
+                // Never strand the guest: submit validates again anyway.
+                self.applyRange(date);
+            });
     };
 
     Booking.prototype.minStayMessage = function () {
