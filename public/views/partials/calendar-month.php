@@ -84,9 +84,6 @@ $today          = current_time('Y-m-d');
                 case 'approved':
                     $classes[] = 'is-booked';
                     break;
-                case 'pending':
-                    $classes[] = 'is-pending';
-                    break;
                 case 'blocked':
                     $classes[] = 'is-blocked';
 
@@ -94,9 +91,6 @@ $today          = current_time('Y-m-d');
                     if (!empty($info['source']) && strpos($info['source'], 'ical:') === 0) {
                         $classes[] = 'is-synced';
                     }
-                    break;
-                case 'unavailable':
-                    $classes[] = 'is-unavailable';
                     break;
                 case 'available':
                 default:

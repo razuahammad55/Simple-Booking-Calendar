@@ -169,7 +169,10 @@ class BBE_Availability {
     /**
      * Month availability map for a property.
      *
-     * Statuses: available | past | blocked | pending | approved | unavailable
+     * Statuses: available | past | blocked | approved
+     *
+     * A pending request never occupies a night: there is no temporary hold, so
+     * only an approved booking (or an imported block) removes a date.
      *
      * @return array Keyed by Y-m-d.
      */
@@ -198,6 +201,9 @@ class BBE_Availability {
         $bookings = $this->plugin->db->get_bookings_in_range($range_start, $range_end, $property_id);
         $blocked  = $this->plugin->db->get_blocked_dates($range_start, $range_end, $property_id);
 
+        // Pending requests do not occupy nights, so they are filtered out here.
+        $non_blocking = $this->plugin->db->non_blocking_statuses();
+
         $availability = array();
         $days_in_month = intval(gmdate('t', strtotime($start_date)));
 
@@ -223,9 +229,12 @@ class BBE_Availability {
                 continue;
             }
 
+            // Beyond the booking horizon: not bookable, shown and counted as
+            // closed, which reads the same as a past date to the guest.
             if ($date > $max_date) {
                 $availability[$date]['available'] = false;
-                $availability[$date]['status']    = 'unavailable';
+                $availability[$date]['past']      = true;
+                $availability[$date]['status']    = 'past';
                 continue;
             }
 
@@ -245,6 +254,10 @@ class BBE_Availability {
             }
 
             foreach ($bookings as $booking) {
+                if (in_array($booking->status, $non_blocking, true)) {
+                    continue;
+                }
+
                 if ($date >= $booking->check_in && $date < $booking->check_out) {
                     $availability[$date]['available']  = false;
                     $availability[$date]['status']     = $booking->status;

@@ -46,6 +46,25 @@ if (!empty($bookings)) {
         $booking_map[(int) $b->id] = $b;
     }
 }
+
+/*
+ * Pending requests do not occupy a night (there is no temporary hold), so the
+ * availability map never marks them. The owner still needs to see where they
+ * fall while deciding, so they are collected separately and rendered as a
+ * light "Requested" tag with no background fill.
+ */
+$requested = array();
+foreach ($booking_map as $bid => $b) {
+    if ($b->status !== 'pending') {
+        continue;
+    }
+
+    $cursor = $b->check_in;
+    while ($cursor < $b->check_out) {
+        $requested[$cursor][] = $b;
+        $cursor = gmdate('Y-m-d', strtotime($cursor . ' +1 day'));
+    }
+}
 ?>
 <table class="bbe-grid">
     <thead>
@@ -80,15 +99,6 @@ if (!empty($bookings)) {
                     }
                     break;
 
-                case 'pending':
-                    $classes[] = 'is-pending';
-                    $tag = __('Pending', 'bluebird-booking');
-                    if ($info['booking_id'] && isset($booking_map[(int) $info['booking_id']])) {
-                        $bk    = $booking_map[(int) $info['booking_id']];
-                        $label = $bk->guest_name;
-                    }
-                    break;
-
                 case 'blocked':
                     $classes[] = 'is-blocked';
                     $tag = strpos($info['source'], 'ical:') === 0
@@ -101,12 +111,18 @@ if (!empty($bookings)) {
                     $classes[] = 'is-past';
                     break;
 
-                case 'unavailable':
-                    $classes[] = 'is-unavailable';
-                    break;
-
                 default:
                     $classes[] = 'is-available';
+            }
+
+            if (isset($requested[$date]) && $info['status'] === 'available') {
+                $classes[] = 'is-requested';
+                $names = array();
+                foreach ($requested[$date] as $req) {
+                    $names[] = $req->guest_name;
+                }
+                $tag   = __('Requested', 'bluebird-booking');
+                $label = implode(', ', $names);
             }
 
             if ($date === $today) {

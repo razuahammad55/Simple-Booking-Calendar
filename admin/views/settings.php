@@ -166,17 +166,9 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                     <span><?php esc_html_e('Maximum advance (days)', 'bluebird-booking'); ?></span>
                     <input type="number" min="1" name="max_advance_days" value="<?php echo esc_attr($settings['max_advance_days']); ?>">
                 </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Expire pending requests after (hours)', 'bluebird-booking'); ?></span>
-                    <input type="number" min="1" name="pending_expiration_hours" value="<?php echo esc_attr($settings['pending_expiration_hours']); ?>">
-                </label>
             </div>
 
             <div class="bbe-toggles">
-                <label class="bbe-toggle">
-                    <input type="checkbox" name="pending_blocks_dates" value="1" <?php checked(!empty($settings['pending_blocks_dates'])); ?>>
-                    <span><?php esc_html_e('Pending requests hold dates (recommended — prevents two guests requesting the same nights)', 'bluebird-booking'); ?></span>
-                </label>
                 <label class="bbe-toggle">
                     <input type="checkbox" name="same_day_turnover" value="1" <?php checked(!empty($settings['same_day_turnover'])); ?>>
                     <span><?php esc_html_e('Allow same-day turnover — one guest can check out on the morning the next checks in. Turn this off if you need a clear day between stays.', 'bluebird-booking'); ?></span>

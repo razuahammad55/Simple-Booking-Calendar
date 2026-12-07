@@ -410,7 +410,7 @@ class BBE_Frontend {
      * Nightly rate for a suite, read from the suite's own price field.
      *
      * This is the single place the frontend gets a price from, so the badge,
-     * the summary total and any future deposit logic can never disagree.
+     * the summary total can never disagree with the badge.
      *
      * @param object $property
      * @return float

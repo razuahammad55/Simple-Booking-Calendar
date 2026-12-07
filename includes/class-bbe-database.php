@@ -244,23 +244,15 @@ class BBE_Database {
     }
 
     /**
-     * Statuses that do not hold dates.
+     * Statuses that do not occupy dates.
      *
-     * Pending requests hold dates by default so two guests cannot request the
-     * same nights. Set "Pending requests hold dates" off to let approved
-     * bookings be the only blocker.
+     * There is no temporary hold: a request only occupies its nights once the
+     * owner approves it. Rejected and cancelled requests never occupy dates.
      *
      * @return array
      */
     public function non_blocking_statuses() {
-        $settings = get_option('bbe_settings', array());
-        $statuses = array('rejected', 'cancelled');
-
-        if (isset($settings['pending_blocks_dates']) && !$settings['pending_blocks_dates']) {
-            $statuses[] = 'pending';
-        }
-
-        return $statuses;
+        return array('pending', 'rejected', 'cancelled');
     }
 
     /**
@@ -481,29 +473,6 @@ class BBE_Database {
             "SELECT COUNT(*) FROM {$this->bookings_table} WHERE property_id = %d",
             intval($property_id)
         )));
-    }
-
-    /**
-     * Expire stale pending requests.
-     *
-     * @param int $hours Age in hours.
-     * @return int Rows expired.
-     */
-    public function expire_pending($hours) {
-        global $wpdb;
-
-        $hours = max(1, intval($hours));
-
-        return (int) $wpdb->query(
-            $wpdb->prepare(
-                "UPDATE {$this->bookings_table}
-                 SET status = 'cancelled'
-                 WHERE status = 'pending'
-                 AND created_at < DATE_SUB(%s, INTERVAL %d HOUR)",
-                current_time('mysql'),
-                $hours
-            )
-        );
     }
 
     /**
