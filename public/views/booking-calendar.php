@@ -117,7 +117,6 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                         <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
-                        <span><i class="bbe-dot bbe-dot-unavailable"></i><?php esc_html_e('Unavailable', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
                     </div>
 
@@ -340,7 +339,7 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                             <path d="M12 3l7 3v5.5c0 4.3-2.9 8.2-7 9.5-4.1-1.3-7-5.2-7-9.5V6z"/>
                             <path d="m9 12 2 2 4-4"/>
                         </svg>
-                        <?php esc_html_e('No payment is collected now. Your dates are held once approved.', 'bluebird-booking'); ?>
+                        <?php esc_html_e('No payment is collected now. Your dates are secured once the owner approves.', 'bluebird-booking'); ?>
                     </p>
                 </form>
 

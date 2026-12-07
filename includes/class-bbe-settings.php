@@ -45,8 +45,6 @@ class BBE_Settings {
             'max_advance_days'         => 365,
             'min_stay_nights'          => 2,
             'max_stay_nights'          => 30,
-            'pending_expiration_hours' => 48,
-            'pending_blocks_dates'     => 1,
             'same_day_turnover'        => 1,
             'currency_symbol'          => '$',
             'auto_append_calendar'     => 1,
@@ -121,7 +119,6 @@ class BBE_Settings {
                 case 'max_advance_days':
                 case 'min_stay_nights':
                 case 'max_stay_nights':
-                case 'pending_expiration_hours':
                 case 'first_day_of_week':
                     $sanitized[$key] = max(0, intval($value));
                     break;
@@ -175,7 +172,6 @@ class BBE_Settings {
      */
     public function checkbox_keys() {
         return array(
-            'pending_blocks_dates',
             'same_day_turnover',
             'auto_append_calendar',
             'enable_admin_notifications',

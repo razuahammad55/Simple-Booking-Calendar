@@ -72,7 +72,7 @@ $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'mon
 
         <div class="bbe-legend">
             <span><i class="bbe-leg-approved"></i><?php esc_html_e('Approved', 'bluebird-booking'); ?></span>
-            <span><i class="bbe-leg-pending"></i><?php esc_html_e('Pending', 'bluebird-booking'); ?></span>
+            <span><i class="bbe-leg-requested"></i><?php esc_html_e('Requested (not held)', 'bluebird-booking'); ?></span>
             <span><i class="bbe-leg-blocked"></i><?php esc_html_e('Blocked / imported', 'bluebird-booking'); ?></span>
             <span><i class="bbe-leg-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
         </div>

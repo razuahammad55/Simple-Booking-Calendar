@@ -19,7 +19,6 @@ class BBE_Admin {
 
         add_action('admin_menu', array($this, 'register_menu'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
-        add_action('admin_init', array($this, 'maybe_expire_pending'));
     }
 
     /**
@@ -78,23 +77,6 @@ class BBE_Admin {
                 'overlap'         => __('These dates overlap an existing booking. Block anyway?', 'bluebird-booking'),
             ),
         ));
-    }
-
-    /**
-     * Auto-expire stale pending requests (lightweight housekeeping).
-     */
-    public function maybe_expire_pending() {
-        if (!current_user_can('manage_options')) {
-            return;
-        }
-
-        $settings = get_option('bbe_settings', array());
-        $hours    = isset($settings['pending_expiration_hours']) ? intval($settings['pending_expiration_hours']) : 0;
-
-        if ($hours > 0 && !get_transient('bbe_expire_check')) {
-            $this->plugin->db->expire_pending($hours);
-            set_transient('bbe_expire_check', 1, HOUR_IN_SECONDS);
-        }
     }
 
     /**
