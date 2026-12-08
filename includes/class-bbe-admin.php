@@ -55,8 +55,12 @@ class BBE_Admin {
             return;
         }
 
-        wp_enqueue_style('bbe-admin', BBE_PLUGIN_URL . 'admin/css/admin.css', array(), BBE_VERSION);
-        wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery'), BBE_VERSION, true);
+        // mtime-versioned, so an edit is never masked by a cached file.
+        $css_file = BBE_PLUGIN_DIR . 'admin/css/admin.css';
+        $js_file  = BBE_PLUGIN_DIR . 'admin/js/admin.js';
+
+        wp_enqueue_style('bbe-admin', BBE_PLUGIN_URL . 'admin/css/admin.css', array(), BBE_VERSION . '.' . (file_exists($css_file) ? filemtime($css_file) : 0));
+        wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery'), BBE_VERSION . '.' . (file_exists($js_file) ? filemtime($js_file) : 0), true);
         wp_enqueue_style('wp-color-picker');
 
         wp_localize_script('bbe-admin', 'bbeAdmin', array(

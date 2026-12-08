@@ -776,6 +776,8 @@
                     // without reloading. Only the dates are cleared.
                     if (self.form) {
                         self.form.hidden = false;
+                        self.form.removeAttribute('hidden');
+                        self.form.style.removeProperty('display');
                     }
 
                     self.resetSelection();
