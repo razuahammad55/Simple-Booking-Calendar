@@ -393,8 +393,8 @@
     height: 54px;
     border-radius: 9px;
     font-family: var(--bbe-font);
-    font-size: 16px;
-    font-weight: 400;
+    font-size: 17.5px;
+    font-weight: 600;
     color: var(--bbe-ink);
     transition: background .12s ease, color .12s ease, box-shadow .12s ease;
 }
@@ -439,17 +439,35 @@
 .bbe-booking .bbe-cal-cell.is-booked .bbe-day,
 .bbe-booking .bbe-cal-cell.is-blocked .bbe-day,
 .bbe-booking .bbe-cal-cell.is-synced .bbe-day {
+    position: relative;
     background: var(--bbe-accent-soft);
     color: var(--bbe-booked-ink);
-    text-decoration: line-through;
-    text-decoration-thickness: 1px;
+    /* No strike-through: it cut through the number and made it hard to read.
+       A small dot in the corner plus the tint carries the state instead. */
+    text-decoration: none;
     box-shadow: none;
+}
+
+/* Corner marker: unmistakable at a glance, never over the number. */
+.bbe-booking .bbe-cal-cell.is-booked .bbe-day::after,
+.bbe-booking .bbe-cal-cell.is-blocked .bbe-day::after,
+.bbe-booking .bbe-cal-cell.is-synced .bbe-day::after {
+    content: "";
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--bbe-booked-ink);
+    opacity: .55;
 }
 
 /* Past: plain light grey, muted text, no pattern (brief, section 3) */
 .bbe-booking .bbe-cal-cell.is-past .bbe-day {
     background: #f2f3f7;
     color: #b0b6c3;
+    font-weight: 500;
     box-shadow: none;
 }
 
@@ -464,7 +482,7 @@
 .bbe-booking .bbe-cal-cell.is-selected .bbe-day {
     background: var(--bbe-accent);
     color: #ffffff;
-    font-weight: 600;
+    font-weight: 700;
     box-shadow: none;
 }
 
@@ -541,13 +559,13 @@
 }
 
 /* One illustration: waves, house and trees are drawn together, so they can
-   never drift apart or crowd the dates. It scales uniformly (xMidYMax meet),
-   so the house never stretches. */
+   never drift apart or crowd the dates. 940x250 scales uniformly
+   (xMidYMax meet), so the house never stretches. */
 .bbe-booking .bbe-cal-scene {
     display: block;
     width: 100%;
     height: auto;
-    max-height: 210px;
+    max-height: 240px;
     pointer-events: none;
     user-select: none;
 }

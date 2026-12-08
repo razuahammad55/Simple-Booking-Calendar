@@ -194,11 +194,9 @@ class BBE_Bookings {
 
         return array(
             'success'   => true,
-            'message'   => sprintf(
-                /* translators: %s: booking reference */
-                __('Thank you! Your reservation request has been submitted. Your booking reference is %s. We will be in touch shortly.', 'bluebird-booking'),
-                '<strong>' . esc_html($booking->booking_reference) . '</strong>'
-            ),
+            // No reference in the on-page message: the guest receives the full
+            // confirmation, including the reference, by email.
+            'message'   => __('Thank you! Your reservation request has been submitted. We will be in touch shortly.', 'bluebird-booking'),
             'reference' => $booking->booking_reference,
             'booking'   => $booking,
         );
