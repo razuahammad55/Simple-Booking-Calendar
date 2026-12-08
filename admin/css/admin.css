@@ -417,10 +417,7 @@
 }
 
 .bbe-leg-approved { background: #2f7d6d; }
-.bbe-leg-requested {
-    background: #fdf6e7;
-    border: 1px solid #e8b44a;
-}
+.bbe-leg-pending { background: #e8b44a; }
 .bbe-leg-blocked { background: #b4462f; }
 
 .bbe-leg-available {
@@ -511,14 +508,13 @@
 
 .bbe-cell.is-approved .bbe-cell-num { color: #1d5a4b; }
 
-/* A pending request: bookable, just flagged, so no fill. */
-.bbe-cell.is-requested .bbe-cell-tag {
-    display: inline-block;
-    padding: 1px 4px;
-    border-radius: 3px;
-    color: #8a6414;
+/* A pending request occupies its nights until the owner decides. */
+.bbe-cell.is-pending {
     background: #fdf6e7;
+    box-shadow: inset 0 0 0 1px #f0e2c4;
 }
+
+.bbe-cell.is-pending .bbe-cell-num { color: #8a6414; }
 
 .bbe-cell.is-blocked {
     background: repeating-linear-gradient(-45deg, #fdf0ee, #fdf0ee 4px, #fbe8e4 4px, #fbe8e4 8px);

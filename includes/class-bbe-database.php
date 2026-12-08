@@ -246,13 +246,15 @@ class BBE_Database {
     /**
      * Statuses that do not occupy dates.
      *
-     * There is no temporary hold: a request only occupies its nights once the
-     * owner approves it. Rejected and cancelled requests never occupy dates.
+     * A pending request occupies its nights for as long as it is undecided, so
+     * a second guest cannot request dates that are already awaiting review.
+     * Declining (rejected) or cancelling releases them immediately. Nothing
+     * expires automatically: the owner decides.
      *
      * @return array
      */
     public function non_blocking_statuses() {
-        return array('pending', 'rejected', 'cancelled');
+        return array('rejected', 'cancelled');
     }
 
     /**

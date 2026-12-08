@@ -169,10 +169,10 @@ class BBE_Availability {
     /**
      * Month availability map for a property.
      *
-     * Statuses: available | past | blocked | approved
+     * Statuses: available | past | blocked | pending | approved
      *
-     * A pending request never occupies a night: there is no temporary hold, so
-     * only an approved booking (or an imported block) removes a date.
+     * A pending request occupies its nights until the owner decides, so the
+     * calendar reads it as booked. Declining releases the dates at once.
      *
      * @return array Keyed by Y-m-d.
      */

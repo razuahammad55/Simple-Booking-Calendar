@@ -92,13 +92,13 @@
     }
 
     .bbe-booking .bbe-cal-watermark {
-        min-height: 116px;
-        padding-top: 16px;
+        height: 92px;
+        margin-top: 4px;
     }
 
     .bbe-booking .bbe-cal-house {
-        bottom: 20px;
-        width: min(50%, 190px);
+        bottom: 10px;
+        width: min(46%, 150px);
     }
 }
 
@@ -225,9 +225,18 @@
     transition: background .15s ease, border-color .15s ease;
 }
 
-.bbe-booking .bbe-link-btn:hover {
+.bbe-booking .bbe-link-btn:hover,
+.bbe-booking .bbe-link-btn:focus,
+.bbe-booking .bbe-link-btn:active {
     background: rgba(255, 255, 255, .14);
     border-color: #ffffff;
+    color: #ffffff;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Clicking must not leave a stuck "pressed" look. */
+.bbe-booking .bbe-link-btn:active {
+    transform: translateY(1px);
 }
 
 .bbe-booking .bbe-link-btn:focus-visible {
@@ -251,9 +260,17 @@
     transition: background .15s ease, border-color .15s ease;
 }
 
-.bbe-booking .bbe-cal-nav:hover {
+.bbe-booking .bbe-cal-nav:hover,
+.bbe-booking .bbe-cal-nav:focus,
+.bbe-booking .bbe-cal-nav:active {
     background: rgba(255, 255, 255, .16);
     border-color: #ffffff;
+    color: #ffffff;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.bbe-booking .bbe-cal-nav:active {
+    transform: translateY(1px);
 }
 
 .bbe-booking .bbe-cal-nav:focus-visible {
@@ -394,9 +411,25 @@
     box-shadow: inset 0 0 0 1px var(--bbe-line-strong);
 }
 
-.bbe-booking .bbe-cal-cell.is-available:hover .bbe-day {
+/* Hover only restyles a day that is still available. A selected or in-range
+   day ignores hover, so the white label can never sit on a pale background. */
+.bbe-booking .bbe-cal-cell.is-available:not(.is-selected):not(.is-range):hover .bbe-day {
     box-shadow: inset 0 0 0 2px var(--bbe-accent);
     color: var(--bbe-accent);
+    background: #ffffff;
+}
+
+/* Belt and braces: these states always win over any hover rule. */
+.bbe-booking .bbe-cal-cell.is-selected .bbe-day,
+.bbe-booking .bbe-cal-cell.is-selected:hover .bbe-day {
+    background: var(--bbe-accent);
+    color: #ffffff;
+    box-shadow: none;
+}
+
+.bbe-booking .bbe-cal-cell.is-range:hover .bbe-day {
+    background: var(--bbe-accent-wash);
+    color: var(--bbe-accent-ink);
 }
 
 .bbe-booking .bbe-cal-cell.is-available:focus-visible .bbe-day {
@@ -407,8 +440,7 @@
 /* Booked / synced: pale blue fill, no border, struck through */
 .bbe-booking .bbe-cal-cell.is-booked .bbe-day,
 .bbe-booking .bbe-cal-cell.is-blocked .bbe-day,
-.bbe-booking .bbe-cal-cell.is-synced .bbe-day,
-.bbe-booking .bbe-cal-cell.is-pending .bbe-day {
+.bbe-booking .bbe-cal-cell.is-synced .bbe-day {
     background: var(--bbe-accent-soft);
     color: var(--bbe-booked-ink);
     text-decoration: line-through;
@@ -442,7 +474,6 @@
 .bbe-booking .bbe-cal-cell.is-booked,
 .bbe-booking .bbe-cal-cell.is-blocked,
 .bbe-booking .bbe-cal-cell.is-synced,
-.bbe-booking .bbe-cal-cell.is-pending,
 .bbe-booking .bbe-cal-cell.is-past,
 .bbe-booking .bbe-cal-cell.is-placeholder {
     cursor: not-allowed;
@@ -504,41 +535,40 @@
     position: relative;
     display: block;
     width: 100%;
-    margin-top: auto;
-    min-height: 150px;
+    margin-top: 6px;
+    height: 108px;
     flex-shrink: 0;
-    /* Breathing room from the final week of dates. */
-    padding-top: 22px;
     pointer-events: none;
-    overflow: hidden;
 }
 
-/* Waves stretch edge to edge and anchor to the panel's bottom edge. */
-.bbe-booking .bbe-cal-watermark > svg {
+/* The waves are the panel's floor: they always reach the bottom edge. */
+.bbe-booking .bbe-cal-waves {
     position: absolute;
-    pointer-events: none;
     left: 0;
     right: 0;
     bottom: 0;
     display: block;
     width: 100%;
     height: 100%;
+    pointer-events: none;
 }
 
+/* The house is planted on the waves, not floating above them. */
 .bbe-booking .bbe-cal-house {
     position: absolute;
     left: 50%;
-    bottom: 26px;
-    pointer-events: none;
-    width: min(58%, 250px);
+    bottom: 12px;
+    width: min(42%, 178px);
     transform: translateX(-50%);
-    color: #8fa5cf;
+    color: #8ba3ce;
+    pointer-events: none;
 }
 
 .bbe-booking .bbe-cal-house svg {
     display: block;
     width: 100%;
     height: auto;
+    overflow: visible;
 }
 
 /* ================================================================== FORM */
@@ -748,6 +778,17 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 14px;
     align-items: start;
+    width: 100%;
+    min-width: 0;
+}
+
+/* Each column is a hard boundary: its child may shrink but never grow past
+   it, which is what a long placeholder used to force. */
+.bbe-booking .bbe-field-row > .bbe-input {
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
 }
 
 @media (max-width: 560px) {
@@ -802,6 +843,7 @@
     all: revert;
     display: block;
     width: 100% !important;
+    min-width: 0 !important;
     max-width: 100%;
     margin: 0 !important;
     padding: 0 12px 0 38px !important;
@@ -824,11 +866,11 @@
 }
 
 .bbe-booking .bbe-input textarea {
-    height: 44px !important;
-    min-height: 44px !important;
+    height: 40px !important;
+    min-height: 40px !important;
     max-height: none;
-    padding: 11px 12px 11px 38px !important;
-    line-height: 1.45 !important;
+    padding: 9px 12px 9px 38px !important;
+    line-height: 1.4 !important;
     resize: vertical;
 }
 

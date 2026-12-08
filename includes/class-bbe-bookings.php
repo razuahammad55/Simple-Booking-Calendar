@@ -21,38 +21,72 @@ class BBE_Bookings {
     /**
      * Generate a unique booking reference.
      *
-     * Format: {PREFIX}-YYYYMMDD-NNNN (prefix from BBE_REF_PREFIX).
+     * Format: {PREFIX}-YYYYMMDD-XXXX, where XXXX is four random characters
+     * drawn from A-Z and 0-9 (prefix from BBE_REF_PREFIX). The suffix is
+     * random rather than sequential so a reference cannot be guessed from
+     * another one, and the ambiguous-looking characters I, O, 0 and 1 are
+     * excluded so a reference read down the phone cannot be mistyped.
+     *
+     * Suites of 32 characters: 32^4 = 1,048,576 combinations per day. A
+     * collision is still possible, so the caller must be ready to regenerate;
+     * is_reference_unique() is provided for that and the insert is retried.
      */
     public function generate_reference() {
-        global $wpdb;
-
         $prefix = defined('BBE_REF_PREFIX') ? BBE_REF_PREFIX : 'BBE';
         $date   = current_time('Ymd');
-        $stem   = $prefix . '-' . $date . '-';
 
-        $table = $this->plugin->db->bookings_table;
-        $like  = $wpdb->esc_like($stem) . '%';
+        return $prefix . '-' . $date . '-' . $this->random_suffix();
+    }
 
-        $last = $wpdb->get_var(
-            $wpdb->prepare(
-                "SELECT booking_reference FROM $table WHERE booking_reference LIKE %s ORDER BY id DESC LIMIT 1",
-                $like
-            )
-        );
+    /**
+     * Four random characters from an unambiguous alphabet.
+     */
+    private function random_suffix() {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $max      = strlen($alphabet) - 1;
+        $suffix   = '';
 
-        $seq = $last ? intval(substr($last, -4)) + 1 : 1;
-
-        $reference = $stem . str_pad($seq, 4, '0', STR_PAD_LEFT);
-
-        // Concurrency safety.
-        $guard = 0;
-        while ($this->plugin->db->booking_reference_exists($reference) && $guard < 100) {
-            $seq++;
-            $reference = $stem . str_pad($seq, 4, '0', STR_PAD_LEFT);
-            $guard++;
+        for ($i = 0; $i < 4; $i++) {
+            // random_int() is CSPRNG-backed: no predictable sequence.
+            $suffix .= $alphabet[random_int(0, $max)];
         }
 
-        return $reference;
+        return $suffix;
+    }
+
+    /**
+     * Is this reference free? Used to retry a generated one.
+     */
+    public function is_reference_unique($reference) {
+        return !$this->plugin->db->booking_reference_exists($reference);
+    }
+
+    /**
+     * Insert a booking, regenerating the reference until it is unique.
+     *
+     * References are random, so two requests made in the same second can
+     * collide. The column is UNIQUE, so a clash fails the insert rather than
+     * creating a duplicate; retrying with a fresh suffix resolves it. Ten
+     * attempts of a 1,048,576-space is far beyond any realistic collision.
+     */
+    private function insert_with_unique_reference($data) {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $reference = $this->generate_reference();
+
+            if (!$this->is_reference_unique($reference)) {
+                continue;
+            }
+
+            $data['booking_reference'] = $reference;
+
+            $booking_id = $this->plugin->db->insert_booking($data);
+
+            if ($booking_id) {
+                return $booking_id;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -128,18 +162,17 @@ class BBE_Bookings {
             );
         }
 
-        $booking_id = $this->plugin->db->insert_booking(array(
-            'property_id'       => $property->id,
-            'booking_reference' => $this->generate_reference(),
-            'guest_name'        => $data['guest_name'],
-            'guest_email'       => $data['guest_email'],
-            'guest_phone'       => $data['guest_phone'],
-            'guest_count'       => $guests,
-            'check_in'          => $check_in,
-            'check_out'         => $check_out,
-            'guest_notes'       => isset($data['guest_notes']) ? $data['guest_notes'] : '',
-            'occasion'          => isset($data['occasion']) ? $data['occasion'] : '',
-            'source'            => !empty($data['source']) ? $data['source'] : 'website',
+        $booking_id = $this->insert_with_unique_reference(array(
+            'property_id' => $property->id,
+            'guest_name'  => $data['guest_name'],
+            'guest_email' => $data['guest_email'],
+            'guest_phone' => $data['guest_phone'],
+            'guest_count' => $guests,
+            'check_in'    => $check_in,
+            'check_out'   => $check_out,
+            'guest_notes' => isset($data['guest_notes']) ? $data['guest_notes'] : '',
+            'occasion'    => isset($data['occasion']) ? $data['occasion'] : '',
+            'source'      => !empty($data['source']) ? $data['source'] : 'website',
         ));
 
         if (!$booking_id) {

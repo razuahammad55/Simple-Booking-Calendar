@@ -134,42 +134,56 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                 </div>
 
                 <div class="bbe-cal-watermark" aria-hidden="true">
-                    <!-- Layered waves fill the bottom of the panel; the house sits on them. -->
-                    <svg viewBox="0 0 560 190" preserveAspectRatio="none" focusable="false">
+                    <!-- Layered waves anchor the panel; the house sits on them. -->
+                    <svg class="bbe-cal-waves" viewBox="0 0 560 120" preserveAspectRatio="none" focusable="false">
                         <defs>
                             <linearGradient id="bbe-wave-1" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#dfe6f6"/>
-                                <stop offset="100%" stop-color="#c9d5ee"/>
+                                <stop offset="0%" stop-color="#dce5f7"/>
+                                <stop offset="100%" stop-color="#bdcded"/>
                             </linearGradient>
                             <linearGradient id="bbe-wave-2" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#eef2fb"/>
-                                <stop offset="100%" stop-color="#dbe4f5"/>
+                                <stop offset="0%" stop-color="#eef3fc"/>
+                                <stop offset="100%" stop-color="#d8e2f6"/>
                             </linearGradient>
                         </defs>
 
-                        <path d="M0 118 C 90 74, 170 150, 268 120 C 356 93, 430 142, 560 104 L560 190 L0 190 Z" fill="url(#bbe-wave-2)"/>
-                        <path d="M0 146 C 104 112, 186 172, 292 146 C 396 120, 470 162, 560 138 L560 190 L0 190 Z" fill="url(#bbe-wave-1)"/>
+                        <path d="M0 44 C 78 12, 150 62, 240 42 C 330 22, 400 60, 560 30 L560 120 L0 120 Z" fill="url(#bbe-wave-2)"/>
+                        <path d="M0 74 C 92 52, 168 92, 268 72 C 368 52, 444 86, 560 62 L560 120 L0 120 Z" fill="url(#bbe-wave-1)"/>
                     </svg>
 
                     <div class="bbe-cal-house">
-                        <svg viewBox="0 0 240 150" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
-                            <!-- main house -->
-                            <path d="M56 128V76l64-34 64 34v52"/>
-                            <path d="M44 78l76-40 76 40"/>
-                            <rect x="72" y="86" width="20" height="18" rx="2"/>
-                            <rect x="104" y="86" width="20" height="18" rx="2"/>
-                            <rect x="136" y="86" width="20" height="18" rx="2"/>
-                            <rect x="72" y="112" width="20" height="16" rx="2"/>
-                            <path d="M110 128v-20h22v20"/>
-                            <!-- dormer -->
-                            <path d="M108 60V44h18v22"/>
-                            <path d="M104 44l13-10 13 10"/>
-                            <!-- porch -->
-                            <path d="M84 128v-8h64v8"/>
-                            <!-- trees -->
-                            <path d="M36 130v-20m0 0l-11 14m11-14l11 14m-11-26l-8 12m8-12l8 12"/>
-                            <path d="M206 130v-26m0 0l-12 16m12-16l12 16m-12-30l-9 14m9-14l9 14"/>
-                            <path d="M20 132c-4-10 8-17 15-10 3-9 17-8 20 2 7-1 11 4 11 8" stroke-width="1.8"/>
+                        <svg viewBox="0 0 240 132" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                            <!-- ground line -->
+                            <path d="M22 126h196" stroke-width="1.4" opacity=".5"/>
+
+                            <!-- body -->
+                            <path d="M74 126V70l50-27 50 27v56"/>
+                            <!-- roof, with a small overhang each side -->
+                            <path d="M64 73l60-33 60 33" stroke-width="2.4"/>
+                            <path d="M64 73v6M184 73v6"/>
+
+                            <!-- upper windows -->
+                            <rect x="90" y="80" width="17" height="15" rx="2"/>
+                            <rect x="133" y="80" width="17" height="15" rx="2"/>
+                            <path d="M98.5 80v15M141.5 80v15"/>
+
+                            <!-- door with a small step -->
+                            <path d="M115 126v-23a9 9 0 0 1 18 0v23"/>
+                            <path d="M111 126h26"/>
+
+                            <!-- lower windows -->
+                            <rect x="81" y="105" width="15" height="13" rx="2"/>
+                            <rect x="144" y="105" width="15" height="13" rx="2"/>
+
+                            <!-- chimney -->
+                            <path d="M157 57V43h9v20"/>
+
+                            <!-- trees, drawn as soft rounded canopies -->
+                            <path d="M48 122v-9" stroke-width="1.6"/>
+                            <path d="M48 113a13 13 0 0 1 0-26 16 16 0 0 1 26 6 12 12 0 0 1-3 20z" stroke-width="1.8"/>
+
+                            <path d="M196 122v-7" stroke-width="1.6"/>
+                            <path d="M196 115a10 10 0 0 1 0-20 12 12 0 0 1 19 5 9 9 0 0 1-2 15z" stroke-width="1.8"/>
                         </svg>
                     </div>
                 </div>

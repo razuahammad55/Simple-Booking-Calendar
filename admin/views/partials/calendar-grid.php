@@ -47,24 +47,6 @@ if (!empty($bookings)) {
     }
 }
 
-/*
- * Pending requests do not occupy a night (there is no temporary hold), so the
- * availability map never marks them. The owner still needs to see where they
- * fall while deciding, so they are collected separately and rendered as a
- * light "Requested" tag with no background fill.
- */
-$requested = array();
-foreach ($booking_map as $bid => $b) {
-    if ($b->status !== 'pending') {
-        continue;
-    }
-
-    $cursor = $b->check_in;
-    while ($cursor < $b->check_out) {
-        $requested[$cursor][] = $b;
-        $cursor = gmdate('Y-m-d', strtotime($cursor . ' +1 day'));
-    }
-}
 ?>
 <table class="bbe-grid">
     <thead>
@@ -99,6 +81,15 @@ foreach ($booking_map as $bid => $b) {
                     }
                     break;
 
+                case 'pending':
+                    $classes[] = 'is-pending';
+                    $tag = __('Requested', 'bluebird-booking');
+                    if ($info['booking_id'] && isset($booking_map[(int) $info['booking_id']])) {
+                        $bk    = $booking_map[(int) $info['booking_id']];
+                        $label = $bk->guest_name . ' · ' . $bk->booking_reference;
+                    }
+                    break;
+
                 case 'blocked':
                     $classes[] = 'is-blocked';
                     $tag = strpos($info['source'], 'ical:') === 0
@@ -113,16 +104,6 @@ foreach ($booking_map as $bid => $b) {
 
                 default:
                     $classes[] = 'is-available';
-            }
-
-            if (isset($requested[$date]) && $info['status'] === 'available') {
-                $classes[] = 'is-requested';
-                $names = array();
-                foreach ($requested[$date] as $req) {
-                    $names[] = $req->guest_name;
-                }
-                $tag   = __('Requested', 'bluebird-booking');
-                $label = implode(', ', $names);
             }
 
             if ($date === $today) {

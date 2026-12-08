@@ -770,9 +770,16 @@
             .then(function (res) {
                 if (res && res.success) {
                     self.months = {};
-                    self.form.hidden = true;
-                    self.showResult('success', (res.data && res.data.message) ? res.data.message : text('requestSent', 'Request sent'), true);
+
+                    // The form stays exactly where it is: hiding it left the
+                    // panel empty and the guest with no way to request again
+                    // without reloading. Only the dates are cleared.
+                    if (self.form) {
+                        self.form.hidden = false;
+                    }
+
                     self.resetSelection();
+                    self.showResult('success', (res.data && res.data.message) ? res.data.message : text('requestSent', 'Request sent'), true);
                     self.loadMonth(true);
                     return;
                 }
