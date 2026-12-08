@@ -32,13 +32,31 @@ class BBE_Frontend {
     }
 
     /**
+     * Version string for a public asset.
+     *
+     * BBE_VERSION is a release number, so during development it does not change
+     * and browsers keep serving the cached CSS and JS — which looks exactly like
+     * a fix that never shipped. The file's own mtime is appended, so any edit
+     * produces a new URL and the change is picked up immediately.
+     *
+     * @param string $relative Path relative to the plugin root.
+     * @return string
+     */
+    private function asset_version($relative) {
+        $path = BBE_PLUGIN_DIR . $relative;
+        $stamp = file_exists($path) ? filemtime($path) : 0;
+
+        return BBE_VERSION . '.' . $stamp;
+    }
+
+    /**
      * Register assets (enqueued only where the shortcode renders).
      */
     public function register_assets() {
         $settings = get_option('bbe_settings', array());
 
-        wp_register_style('bbe-frontend', BBE_PLUGIN_URL . 'public/css/frontend.css', array(), BBE_VERSION);
-        wp_register_script('bbe-frontend', BBE_PLUGIN_URL . 'public/js/frontend.js', array(), BBE_VERSION, true);
+        wp_register_style('bbe-frontend', BBE_PLUGIN_URL . 'public/css/frontend.css', array(), $this->asset_version('public/css/frontend.css'));
+        wp_register_script('bbe-frontend', BBE_PLUGIN_URL . 'public/js/frontend.js', array(), $this->asset_version('public/js/frontend.js'), true);
 
         wp_localize_script('bbe-frontend', 'bbeBooking', array(
             'ajaxUrl' => admin_url('admin-ajax.php'),
