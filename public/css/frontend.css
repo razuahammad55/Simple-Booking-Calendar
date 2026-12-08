@@ -442,25 +442,14 @@
     position: relative;
     background: var(--bbe-accent-soft);
     color: var(--bbe-booked-ink);
-    /* No strike-through: it cut through the number and made it hard to read.
-       A small dot in the corner plus the tint carries the state instead. */
-    text-decoration: none;
+    /* A 1px hairline reads as a rendering artefact rather than a state. The
+       stroke is drawn at 2px in the darker booked ink, so the "taken" mark is
+       unmistakable at a glance while the numeral stays readable. */
+    text-decoration: line-through;
+    text-decoration-color: var(--bbe-booked-ink);
+    text-decoration-thickness: 2px;
+    text-underline-offset: auto;
     box-shadow: none;
-}
-
-/* Corner marker: unmistakable at a glance, never over the number. */
-.bbe-booking .bbe-cal-cell.is-booked .bbe-day::after,
-.bbe-booking .bbe-cal-cell.is-blocked .bbe-day::after,
-.bbe-booking .bbe-cal-cell.is-synced .bbe-day::after {
-    content: "";
-    position: absolute;
-    top: 7px;
-    right: 7px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--bbe-booked-ink);
-    opacity: .55;
 }
 
 /* Past: plain light grey, muted text, no pattern (brief, section 3) */

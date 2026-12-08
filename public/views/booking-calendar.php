@@ -138,18 +138,16 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                     <svg class="bbe-cal-scene" viewBox="0 0 940 250" preserveAspectRatio="xMidYMax meet" focusable="false">
   <defs>
     <linearGradient id="bbe-wave-1" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#eef4fd"/><stop offset="100%" stop-color="#cfdbf1"/>
+      <stop offset="0%" stop-color="#e4ecfa"/><stop offset="100%" stop-color="#f3f7fe"/>
     </linearGradient>
     <linearGradient id="bbe-wave-2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#fbfdff"/><stop offset="100%" stop-color="#e4ecfa"/>
+      <stop offset="0%" stop-color="#f7faff"/><stop offset="100%" stop-color="#eaf1fc"/>
     </linearGradient>
   </defs>
-  <!-- back wave: very soft, sweeps behind the house -->
-  <path d="M0 158 C 130 116, 270 186, 410 158 C 550 130, 650 190, 790 152 C 860 134, 910 146, 940 132 L940 250 L0 250 Z" fill="url(#bbe-wave-2)"/>
-  <!-- front wave: the tinted band the house stands in -->
-  <path d="M0 196 C 120 170, 250 222, 392 200 C 534 178, 640 226, 784 196 C 866 179, 910 192, 940 182 L940 250 L0 250 Z" fill="url(#bbe-wave-1)"/>
-  <!-- a pale ripple at the very bottom -->
-  <path d="M0 236 C 200 226, 420 248, 640 236 C 780 228, 870 240, 940 234 L940 250 L0 250 Z" fill="#ffffff" opacity=".55"/>
+  <!-- back crest: broad, sits behind the roofline of the wings -->
+  <path d="M0 150 C 120 106, 300 96, 430 130 C 560 164, 700 200, 830 196 C 880 194, 915 188, 940 182 L940 250 L0 250 Z" fill="url(#bbe-wave-2)"/>
+  <!-- front crest: the band the house stands in -->
+  <path d="M0 196 C 130 162, 300 150, 440 176 C 580 202, 720 232, 850 226 C 895 224, 920 218, 940 212 L940 250 L0 250 Z" fill="url(#bbe-wave-1)"/>
   <path d="M96 132
      C 101.1 142.0464 109.26 152.0928 113 170.64
      L 103.14 170.64
@@ -228,8 +226,6 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
   <circle cx="534" cy="197.6" r="7.92" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
   <circle cx="527.76" cy="202.76" r="5.5200000000000005" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
   <circle cx="540.24" cy="202.76" r="5.5200000000000005" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
-  <!-- foreground ripple: grounds the scene without hiding any detail -->
-  <path d="M0 222 C 150 214, 330 232, 520 222 C 700 213, 840 226, 940 219 L940 250 L0 250 Z" fill="#ffffff" opacity=".42"/>
                     </svg>
                 </div>
             </section>
