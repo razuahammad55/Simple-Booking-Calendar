@@ -162,9 +162,10 @@ checker, the booking creator and the admin. It:
    fine. Comparison is night by night, so a corrupt row cannot open a hole.
 3. **Respects the turnover setting.** With same-day turnover off, touching
    ranges conflict and the suite needs a clear day between stays.
-4. **Only approved stays occupy nights.** A pending request never blocks a
-   date and there is no temporary hold, so nothing is reserved, released or
-   expired automatically. Imported iCal blocks and owner blocks count.
+4. **Pending requests occupy nights too.** A request blocks its dates from
+   submission until the owner decides, so two guests cannot request the same
+   nights. Declining or cancelling releases them. Imported iCal blocks and
+   owner blocks count as well.
 
 Rates are read from the suite's own **Nightly rate** field
 (`BBE_CPT::META_RATE`). The badge, the summary total and the server-side
@@ -178,9 +179,10 @@ disagree.
 - One guest may check out on the morning another checks in (turnover on).
 - A range that crosses a blocked, booked or synced night is refused, and the
   date you clicked becomes the new check-in.
-- A request only occupies its nights once the owner approves it. There is no
-  temporary hold, so a pending request never blocks another guest, and nothing
-  is released automatically.
+- A request occupies its nights from the moment it is submitted, so a second
+  guest cannot request dates that are already awaiting review. Nothing expires
+  on a timer: the owner approves or declines, and declining releases the dates
+  immediately.
 
 ### Rebranding
 

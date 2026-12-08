@@ -81,7 +81,10 @@ $today          = current_time('Y-m-d');
                 case 'past':
                     $classes[] = 'is-past';
                     break;
+                // An undecided request occupies its nights, so it reads as
+                // booked to the next guest. Declining releases them.
                 case 'approved':
+                case 'pending':
                     $classes[] = 'is-booked';
                     break;
                 case 'blocked':
