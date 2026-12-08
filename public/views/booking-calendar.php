@@ -134,95 +134,102 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                 </div>
 
                 <div class="bbe-cal-watermark" aria-hidden="true">
-                    <!-- Waves, house and trees are one illustration, so they cannot drift apart. -->
-                    <svg class="bbe-cal-scene" viewBox="0 0 940 200" preserveAspectRatio="xMidYMax meet" focusable="false">
-                <defs>
-                <linearGradient id="bbe-wave-1" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#ecf2fd"/><stop offset="100%" stop-color="#c3d2ee"/>
-                </linearGradient>
-                <linearGradient id="bbe-wave-2" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#f9fbff"/><stop offset="100%" stop-color="#dae5f8"/>
-                </linearGradient>
-                </defs>
-                <path d="M0 78 C 140 40, 300 106, 470 76 C 640 46, 790 104, 940 62 L940 200 L0 200 Z" fill="url(#bbe-wave-2)"/>
-                <path d="M0 118 C 160 92, 320 142, 490 116 C 660 90, 810 138, 940 102 L940 200 L0 200 Z" fill="url(#bbe-wave-1)"/>
-                <g transform="translate(470 178) scale(1.36) translate(-470 -178) translate(212 0)">
-                <path d="M120 104.99999999999999
-                C 125.46 111.77039999999998 132.48 118.54079999999999 135.6 134.33839999999998
-                L 127.02 134.33839999999998
-                C 138 145.62239999999997 145.5 152.3928 135 161.42
-                L 105 161.42
-                C 94.5 152.3928 102 145.62239999999997 112.98 134.33839999999998
-                L 104.4 134.33839999999998
-                C 107.52 118.54079999999999 114.54 111.77039999999998 120 104.99999999999999 Z" fill="#c7d6f0" stroke="#7d96c7" stroke-width="1" stroke-linejoin="round"/>
-                <rect x="118.5" y="160.42" width="3" height="6.58" fill="#7d96c7" opacity=".5"/>
-                <rect x="92.6" y="156.9" width="2.8" height="9.1" fill="#7d96c7" opacity=".5"/>
-                <circle cx="94" cy="146.5" r="9.1" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1"/>
-                <circle cx="87.24" cy="152.35" r="6.24" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1"/>
-                <circle cx="100.76" cy="152.35" r="6.24" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1"/>
-                <path d="M152 129
-                C 155.458 133.1496 159.904 137.29919999999998 161.88 146.98160000000001
-                L 156.446 146.98160000000001
-                C 163.4 153.8976 168.15 158.0472 161.5 163.58
-                L 142.5 163.58
-                C 135.85 158.0472 140.6 153.8976 147.554 146.98160000000001
-                L 142.12 146.98160000000001
-                C 144.096 137.29919999999998 148.542 133.1496 152 129 Z" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1" stroke-linejoin="round"/>
-                <rect x="150.5" y="162.58" width="3" height="4.42" fill="#7d96c7" opacity=".5"/>
-                <g stroke="#7d96c7" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" fill="none">
-                <!-- left wing -->
-                <path d="M146 166V136l28-15 28 15v30" fill="#e3ebfb"/>
-                <path d="M141 137l33-17 33 17" stroke-width="1.8"/>
-                <rect x="157" y="145" width="12" height="11" rx="1.5" fill="#f9fbff"/>
-                <rect x="180" y="145" width="12" height="11" rx="1.5" fill="#f9fbff"/>
-                <path d="M165 166v-8a4.5 4.5 0 0 1 9 0v8" fill="#d6e2f6"/>
-                <!-- right wing -->
-                <path d="M300 166v-24l22-12 22 12v24" fill="#e3ebfb"/>
-                <path d="M295 143l27-15 27 15" stroke-width="1.8"/>
-                <rect x="315" y="151" width="12" height="11" rx="1.5" fill="#f9fbff"/>
-                <!-- main body -->
-                <path d="M197 166V111l54-28 54 28v55" fill="#eef3fd"/>
-                <path d="M188 113l63-33 63 33" stroke-width="2"/>
-                <path d="M188 113v6M314 113v6" stroke-width="2"/>
-                <!-- chimney: short stack with a cap, seated on the slope -->
-                <path d="M271 92h11v-14h-11z" fill="#eaf1fd" stroke-width="1.3"/>
-                <path d="M268 78h17" stroke-width="1.6"/>
-                <!-- upper windows -->
-                <rect x="212" y="121" width="16" height="15" rx="1.5" fill="#f9fbff"/>
-                <rect x="236" y="121" width="16" height="15" rx="1.5" fill="#f9fbff"/>
-                <rect x="270" y="121" width="16" height="15" rx="1.5" fill="#f9fbff"/>
-                <path d="M220 121v15M244 121v15M278 121v15" stroke-width="1"/>
-                <!-- arched door -->
-                <path d="M240 166v-22a10.5 10.5 0 0 1 21 0v22" fill="#d4e1f5"/>
-                <!-- lower windows -->
-                <rect x="204" y="140" width="14" height="14" rx="1.5" fill="#f9fbff"/>
-                <rect x="284" y="140" width="14" height="14" rx="1.5" fill="#f9fbff"/>
-                </g>
-                <path d="M118 166h324" stroke="#7d96c7" stroke-width="1.2" opacity=".5"/>
-                <path d="M344 111
-                C 348.914 117.1152 355.232 123.2304 358.04 137.4992
-                L 350.318 137.4992
-                C 360.2 147.6912 366.95 153.8064 357.5 161.96
-                L 330.5 161.96
-                C 321.05 153.8064 327.8 147.6912 337.682 137.4992
-                L 329.96 137.4992
-                C 332.768 123.2304 339.086 117.1152 344 111 Z" fill="#c7d6f0" stroke="#7d96c7" stroke-width="1" stroke-linejoin="round"/>
-                <rect x="342.5" y="160.96" width="3" height="6.04" fill="#7d96c7" opacity=".5"/>
-                <path d="M370 134
-                C 373.094 137.6036 377.072 141.2072 378.84 149.6156
-                L 373.978 149.6156
-                C 380.2 155.6216 384.45 159.2252 378.5 164.03
-                L 361.5 164.03
-                C 355.55 159.2252 359.8 155.6216 366.022 149.6156
-                L 361.16 149.6156
-                C 362.928 141.2072 366.906 137.6036 370 134 Z" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1" stroke-linejoin="round"/>
-                <rect x="368.5" y="163.03" width="3" height="3.9699999999999998" fill="#7d96c7" opacity=".5"/>
-                <rect x="392.6" y="157.6" width="2.8" height="8.399999999999999" fill="#7d96c7" opacity=".5"/>
-                <circle cx="394" cy="148" r="8.399999999999999" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1"/>
-                <circle cx="387.76" cy="153.4" r="5.76" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1"/>
-                <circle cx="400.24" cy="153.4" r="5.76" fill="#d6e2f6" stroke="#7d96c7" stroke-width="1"/>
-                </g>
-                <path d="M0 168 C 240 163, 520 175, 940 167 L940 200 L0 200 Z" fill="#ffffff" opacity=".6"/>
+                    <!-- Waves, house and trees are one illustration: they cannot drift apart. -->
+                    <svg class="bbe-cal-scene" viewBox="0 0 940 250" preserveAspectRatio="xMidYMax meet" focusable="false">
+  <defs>
+    <linearGradient id="bbe-wave-1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eef4fd"/><stop offset="100%" stop-color="#cfdbf1"/>
+    </linearGradient>
+    <linearGradient id="bbe-wave-2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbfdff"/><stop offset="100%" stop-color="#e4ecfa"/>
+    </linearGradient>
+  </defs>
+  <!-- back wave: very soft, sweeps behind the house -->
+  <path d="M0 158 C 130 116, 270 186, 410 158 C 550 130, 650 190, 790 152 C 860 134, 910 146, 940 132 L940 250 L0 250 Z" fill="url(#bbe-wave-2)"/>
+  <!-- front wave: the tinted band the house stands in -->
+  <path d="M0 196 C 120 170, 250 222, 392 200 C 534 178, 640 226, 784 196 C 866 179, 910 192, 940 182 L940 250 L0 250 Z" fill="url(#bbe-wave-1)"/>
+  <!-- a pale ripple at the very bottom -->
+  <path d="M0 236 C 200 226, 420 248, 640 236 C 780 228, 870 240, 940 234 L940 250 L0 250 Z" fill="#ffffff" opacity=".55"/>
+  <path d="M96 132
+     C 101.1 142.0464 109.26 152.0928 113 170.64
+     L 103.14 170.64
+     C 115.72 187.64159999999998 124.56 198.4608 113 209.28
+     L 79 209.28
+     C 67.44 198.4608 76.28 187.64159999999998 88.86 170.64
+     L 79 170.64
+     C 82.74 152.0928 90.9 142.0464 96 132 Z" fill="#cfdcf2" stroke="#7e96c8" stroke-width="1" stroke-linejoin="round"/>
+  <rect x="94.4" y="208.28" width="3.2" height="8.719999999999999" fill="#7e96c8" opacity=".45"/>
+  <rect x="72.5" y="207.2" width="3" height="8.06" fill="#7e96c8" opacity=".45"/>
+  <circle cx="74" cy="196.15" r="8.58" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
+  <circle cx="67.24" cy="201.74" r="5.98" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
+  <circle cx="80.76" cy="201.74" r="5.98" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
+<g stroke="#7e96c8" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" fill="none">
+  <!-- left wing -->
+  <path d="M150 216v-64h134v64" fill="#e8effc"/>
+  <path d="M143 153l63-34 63 34" stroke-width="1.7"/>
+  <path d="M143 153v5M269 153v5" stroke-width="1.7"/>
+  <rect x="170" y="166" width="24" height="22" rx="1" fill="#f2f6fe"/>
+  <path d="M182 166v22M170 177h24" stroke-width=".9"/>
+  <rect x="205" y="166" width="22" height="22" rx="1" fill="#f2f6fe"/>
+  <path d="M216 166v22M205 177h22" stroke-width=".9"/>
+  <path d="M176 216v-18a10 10 0 0 1 20 0v18" fill="#dbe6fa" stroke-width="1.2"/>
+  <!-- main block, tall and steep -->
+  <path d="M246 216V126h158v90" fill="#f2f6fe"/>
+  <path d="M236 128l89-54 89 54" stroke-width="1.9"/>
+  <path d="M236 128v7M414 128v7" stroke-width="1.9"/>
+  <!-- gable trim + round window -->
+  <path d="M262 122l63-38 63 38" stroke-width=".9" opacity=".7"/>
+  <circle cx="325" cy="104" r="9" fill="#f2f6fe"/>
+  <path d="M325 95v18M316 104h18" stroke-width=".9"/>
+  <!-- chimney -->
+  <path d="M372 92V62h14v24" fill="#e8effc" stroke-width="1.2"/>
+  <path d="M369 62h20" stroke-width="1.6"/>
+  <!-- upper window band -->
+  <g stroke-width="1.2">
+    <rect x="260" y="136" width="28" height="24" rx="1" fill="#f2f6fe"/>
+    <rect x="300" y="136" width="28" height="24" rx="1" fill="#f2f6fe"/>
+    <rect x="352" y="136" width="28" height="24" rx="1" fill="#f2f6fe"/>
+    <path d="M274 136v24M288 136v24M314 136v24M328 136v24M366 136v24M380 136v24" stroke-width=".85"/>
+  </g>
+  <!-- lower windows -->
+  <g stroke-width="1.2">
+    <rect x="252" y="172" width="26" height="28" rx="1" fill="#f2f6fe"/>
+    <rect x="366" y="172" width="26" height="28" rx="1" fill="#f2f6fe"/>
+    <path d="M265 172v28M252 186h26M379 172v28M366 186h26" stroke-width=".85"/>
+  </g>
+  <!-- porch: awning on two posts, arched door behind -->
+  <path d="M298 176h60v40h-60z" fill="none"/>
+  <path d="M304 216v-34a11 11 0 0 1 22 0v34" fill="#dbe6fa" stroke-width="1.2"/>
+  <path d="M315 182v34" stroke-width=".9"/>
+  <path d="M290 180c2-14 18-22 35-22s33 8 35 22" fill="#e8effc" stroke-width="1.3"/>
+  <path d="M292 178h70" stroke-width="1.3"/>
+  <path d="M294 178v38M360 178v38" stroke-width="1.2"/>
+</g>
+<path d="M136 216h290" stroke="#7e96c8" stroke-width="1.2" opacity=".5"/>
+  <path d="M452 138
+     C 457.7 147.3288 466.82 156.6576 471 173.88
+     L 459.98 173.88
+     C 474.04 189.6672 483.92 199.71359999999999 471 209.76
+     L 433 209.76
+     C 420.08 199.71359999999999 429.96 189.6672 444.02 173.88
+     L 433 173.88
+     C 437.18 156.6576 446.3 147.3288 452 138 Z" fill="#c9d8f0" stroke="#7e96c8" stroke-width="1" stroke-linejoin="round"/>
+  <rect x="450.4" y="208.76" width="3.2" height="8.24" fill="#7e96c8" opacity=".45"/>
+  <path d="M500 162
+     C 504.05 168.4584 510.53 174.9168 513.5 186.84
+     L 505.67 186.84
+     C 515.66 197.7696 522.68 204.72480000000002 513.5 211.68
+     L 486.5 211.68
+     C 477.32 204.72480000000002 484.34 197.7696 494.33 186.84
+     L 486.5 186.84
+     C 489.47 174.9168 495.95 168.4584 500 162 Z" fill="#d5e1f5" stroke="#7e96c8" stroke-width="1" stroke-linejoin="round"/>
+  <rect x="498.4" y="210.68" width="3.2" height="6.32" fill="#7e96c8" opacity=".45"/>
+  <rect x="532.5" y="207.8" width="3" height="7.4399999999999995" fill="#7e96c8" opacity=".45"/>
+  <circle cx="534" cy="197.6" r="7.92" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
+  <circle cx="527.76" cy="202.76" r="5.5200000000000005" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
+  <circle cx="540.24" cy="202.76" r="5.5200000000000005" fill="#dde7f8" stroke="#7e96c8" stroke-width="1"/>
+  <!-- foreground ripple: grounds the scene without hiding any detail -->
+  <path d="M0 222 C 150 214, 330 232, 520 222 C 700 213, 840 226, 940 219 L940 250 L0 250 Z" fill="#ffffff" opacity=".42"/>
                     </svg>
                 </div>
             </section>

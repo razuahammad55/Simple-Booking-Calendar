@@ -556,6 +556,52 @@
         this.checkOut = date;
         this.paintSelection();
         this.refreshSummary();
+        this.revealForm();
+    };
+
+    /**
+     * On narrow screens the calendar stacks above the form, so a guest who has
+     * just chosen a check-out can be left staring at dates with no hint that
+     * the form is below. Bring it into view once, and never fight the guest if
+     * they have already scrolled somewhere else.
+     */
+    Booking.prototype.revealForm = function () {
+        if (!this.form || typeof window === 'undefined') {
+            return;
+        }
+
+        var stacked = window.matchMedia && window.matchMedia('(max-width: 940px)').matches;
+
+        if (!stacked) {
+            return;
+        }
+
+        // Let the browser lay out the freshly painted summary first, so the
+        // target position is the final one.
+        var self = this;
+
+        window.setTimeout(function () {
+            var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            var top = self.form.getBoundingClientRect().top + window.pageYOffset - 16;
+
+            if (reduce || typeof self.form.scrollIntoView !== 'function') {
+                window.scrollTo(0, top);
+                return;
+            }
+
+            try {
+                window.scrollTo({ top: top, behavior: 'smooth' });
+            } catch (e) {
+                window.scrollTo(0, top);
+            }
+
+            // Focus follows the scroll, so a keyboard user lands in the form
+            // rather than back at the top of the calendar.
+            var first = self.form.querySelector('input[name="guest_name"]');
+            if (first) {
+                first.focus({ preventScroll: true });
+            }
+        }, 60);
     };
 
     /**
