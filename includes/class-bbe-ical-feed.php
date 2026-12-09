@@ -34,9 +34,20 @@ class BBE_Ical_Feed {
      * Serve the feed if the request carries a token.
      */
     public function maybe_serve($wp) {
-        if (!isset($_GET['bbe_ical'])) {
+        $token = $this->request_token();
+
+        if ($token === '') {
             return;
         }
+
+        // A pretty permalink is the whole point of this URL shape: Airbnb and
+        // VRBO reject a query string. WordPress routes unregistered paths to
+        // the front page, so the request still lands here with a 200 and the
+        // correct content type — no rewrite rule has to be flushed first,
+        // which is exactly where a fresh install used to 404 the feed.
+        status_header(200);
+        $GLOBALS['wp_query']->is_404 = false;
+        nocache_headers();
 
         $settings = get_option('bbe_settings', array());
 
@@ -44,7 +55,6 @@ class BBE_Ical_Feed {
             $this->respond_empty(__('Calendar export is disabled.', 'bluebird-booking'));
         }
 
-        $token = sanitize_text_field(wp_unslash($_GET['bbe_ical']));
         $property = $this->plugin->properties->get_by_token($token);
 
         if (!$property) {
@@ -63,6 +73,41 @@ class BBE_Ical_Feed {
 
         echo $body; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- text/calendar body.
         exit;
+    }
+
+    /**
+     * Read the token from either supported URL shape.
+     *
+     * Preferred:   /calendar/<token>.ics   (path, .ics extension)
+     * Compatible: /?bbe_ical=<token>       (query, kept so old links still work)
+     *
+     * The path form exists because Airbnb and VRBO refuse a URL whose last
+     * segment is not a .ics file name.
+     *
+     * @return string Empty when the request is not for a feed.
+     */
+    private function request_token() {
+        if (isset($_GET['bbe_ical']) && $_GET['bbe_ical'] !== '') { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public feed.
+            return sanitize_text_field(wp_unslash($_GET['bbe_ical'])); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        }
+
+        $path = isset($_SERVER['REQUEST_URI']) ? (string) wp_parse_url(wp_unslash($_SERVER['REQUEST_URI']), PHP_URL_PATH) : '';
+        $path = trim($path, '/');
+
+        $prefix = BBE_Properties::EXPORT_PATH . '/';
+
+        if ($path === '' || strpos($path, $prefix) !== 0) {
+            return '';
+        }
+
+        $file = substr($path, strlen($prefix));
+
+        // A nested path or a missing .ics extension is not a feed request.
+        if (strpos($file, '/') !== false || substr($file, -4) !== '.ics') {
+            return '';
+        }
+
+        return sanitize_text_field(substr($file, 0, -4));
     }
 
     /**
@@ -162,8 +207,10 @@ class BBE_Ical_Feed {
             return;
         }
 
+        // Inline, not attachment: Airbnb and VRBO fetch the file directly and
+        // some HTTP clients treat an attachment as a failed subscription.
         header('Content-Type: text/calendar; charset=utf-8');
-        header('Content-Disposition: attachment; filename="availability.ics"');
+        header('Content-Disposition: inline; filename="availability.ics"');
         header('X-Robots-Tag: noindex, nofollow', true);
         header('Access-Control-Allow-Origin: *');
     }

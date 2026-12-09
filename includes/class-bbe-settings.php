@@ -43,7 +43,7 @@ class BBE_Settings {
             'business_name'            => get_bloginfo('name'),
             'min_advance_days'         => 0,
             'max_advance_days'         => 365,
-            'min_stay_nights'          => 2,
+            'min_stay_nights'          => 1,
             'max_stay_nights'          => 30,
             'same_day_turnover'        => 1,
             'currency_symbol'          => '$',

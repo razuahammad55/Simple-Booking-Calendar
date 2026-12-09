@@ -103,8 +103,10 @@ class BBE_Activator {
             name varchar(255) NOT NULL DEFAULT '',
             slug varchar(191) NOT NULL DEFAULT '',
             token varchar(64) NOT NULL DEFAULT '',
-            max_guests int(11) NOT NULL DEFAULT 2,
+            max_guests int(11) NOT NULL DEFAULT 5,
             min_nights int(11) NOT NULL DEFAULT 1,
+            bedrooms int(11) NOT NULL DEFAULT 0,
+            location varchar(255) NOT NULL DEFAULT '',
             sort_order int(11) NOT NULL DEFAULT 0,
             enabled tinyint(1) NOT NULL DEFAULT 1,
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -117,6 +119,11 @@ class BBE_Activator {
         dbDelta($sql_bookings);
         dbDelta($sql_blocked);
         dbDelta($sql_properties);
+
+        // "Bookable on this website" no longer exists: every suite is
+        // bookable, so a row left switched off by the old checkbox is brought
+        // back rather than orphaned with no UI to re-enable it.
+        $wpdb->query("UPDATE $table_properties SET enabled = 1 WHERE enabled <> 1");
 
         // Table-level config worth keeping with the schema.
         if (!get_option($p . 'schema_ready')) {
@@ -136,7 +143,7 @@ class BBE_Activator {
             /* Booking rules */
             'min_advance_days'         => 0,
             'max_advance_days'         => 365,
-            'min_stay_nights'          => 2,
+            'min_stay_nights'          => 1,
             'max_stay_nights'          => 30,
             'same_day_turnover'        => 1,
             'currency_symbol'          => '$',
