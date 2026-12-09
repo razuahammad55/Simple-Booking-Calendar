@@ -16,6 +16,9 @@ if (!defined('ABSPATH')) {
 
 class BBE_Properties {
 
+    /** Path segment of the public iCal feed: /calendar/<token>.ics */
+    const EXPORT_PATH = 'calendar';
+
     /** @var Bluebird_Booking */
     private $plugin;
 
@@ -174,22 +177,22 @@ class BBE_Properties {
     /**
      * All properties.
      *
-     * @param bool $enabled_only Only return enabled suites.
+     * Every suite is bookable: there is no per-suite switch. A date becomes
+     * unavailable only through a booking, a manual block or an imported
+     * calendar event. The `enabled` column is retained for schema
+     * compatibility but no longer filters anything, so a suite left switched
+     * off by the removed checkbox can never become unreachable.
+     *
+     * @param bool $enabled_only Retained for existing callers; ignored.
      */
     public function get_all($enabled_only = false) {
         global $wpdb;
 
-        $sql = "SELECT * FROM {$this->table}";
-        if ($enabled_only) {
-            $sql .= " WHERE enabled = 1";
-        }
-        $sql .= " ORDER BY sort_order ASC, id ASC";
-
-        return $wpdb->get_results($sql);
+        return $wpdb->get_results("SELECT * FROM {$this->table} ORDER BY sort_order ASC, id ASC");
     }
 
     /**
-     * The default property (first enabled suite).
+     * The default property (first suite by sort order).
      */
     public function get_default() {
         $all = $this->get_all(true);
@@ -245,6 +248,14 @@ class BBE_Properties {
         if (isset($data['min_nights'])) {
             $fields['min_nights'] = max(1, intval($data['min_nights']));
             $format[] = '%d';
+        }
+        if (isset($data['bedrooms'])) {
+            $fields['bedrooms'] = max(0, intval($data['bedrooms']));
+            $format[] = '%d';
+        }
+        if (isset($data['location'])) {
+            $fields['location'] = sanitize_text_field($data['location']);
+            $format[] = '%s';
         }
         if (isset($data['sort_order'])) {
             $fields['sort_order'] = intval($data['sort_order']);
@@ -313,11 +324,22 @@ class BBE_Properties {
     /**
      * The public export URL for a property.
      */
+    /**
+     * Public .ics URL for a property.
+     *
+     * Airbnb and VRBO reject a feed whose path carries a query string, so the
+     * token lives in a real path segment and the URL ends in .ics. The
+     * ?bbe_ical=<token> form still works so existing subscriptions do not
+     * break, but this is the URL shown and copied in the admin.
+     *
+     * @param object $property
+     * @return string
+     */
     public function get_export_url($property) {
-        if (!is_object($property)) {
+        if (!is_object($property) || empty($property->token)) {
             return '';
         }
 
-        return add_query_arg('bbe_ical', $property->token, home_url('/'));
+        return home_url('/' . self::EXPORT_PATH . '/' . $property->token . '.ics');
     }
 }

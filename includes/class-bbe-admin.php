@@ -63,6 +63,11 @@ class BBE_Admin {
         wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery'), BBE_VERSION . '.' . (file_exists($js_file) ? filemtime($js_file) : 0), true);
         wp_enqueue_style('wp-color-picker');
 
+        // The Room Details gallery uses the WordPress media modal.
+        if ($is_suite) {
+            wp_enqueue_media();
+        }
+
         wp_localize_script('bbe-admin', 'bbeAdmin', array(
             'ajaxUrl' => admin_url('admin-ajax.php'),
             'nonce'   => wp_create_nonce('bbe_admin_nonce'),
@@ -78,6 +83,11 @@ class BBE_Admin {
                 'syncing'         => __('Syncing…', 'bluebird-booking'),
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
                 'copied'          => __('Copied', 'bluebird-booking'),
+                'addImages'       => __('Add Images', 'bluebird-booking'),
+                'useImages'       => __('Use these images', 'bluebird-booking'),
+                'removeImage'     => __('Remove image', 'bluebird-booking'),
+                'noMedia'         => __('The media library is not available on this screen.', 'bluebird-booking'),
+                'rateRequired'    => __('Please enter a nightly rate before publishing this suite.', 'bluebird-booking'),
                 'overlap'         => __('These dates overlap an existing booking. Block anyway?', 'bluebird-booking'),
             ),
         ));

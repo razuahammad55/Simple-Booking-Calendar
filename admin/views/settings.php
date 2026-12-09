@@ -133,7 +133,7 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                         <div class="bbe-feed-card-foot">
                             <div class="bbe-copy-row">
                                 <input type="text" readonly class="bbe-copy-input bbe-export-url" value="<?php echo esc_attr($this->plugin->properties->get_export_url($prop)); ?>">
-                                <button type="button" class="bbe-btn bbe-btn-sm bbe-copy-btn"><?php esc_html_e('Copy', 'bluebird-booking'); ?></button>
+                                <button type="button" class="bbe-btn bbe-btn-sm bbe-copy-btn"><span class="bbe-copy-label"><?php esc_html_e('Copy', 'bluebird-booking'); ?></span></button>
                                 <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-regen-token" data-property="<?php echo esc_attr($prop->id); ?>"><?php esc_html_e('Rotate', 'bluebird-booking'); ?></button>
                             </div>
                             <p class="bbe-muted"><?php esc_html_e('Paste this URL into Airbnb / VRBO under “Import calendar”.', 'bluebird-booking'); ?></p>

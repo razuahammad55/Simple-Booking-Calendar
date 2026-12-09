@@ -230,7 +230,7 @@ class BBE_Frontend {
         }
 
         $property = $this->plugin->properties->get_by_post_id(get_the_ID());
-        if (!$property || !$property->enabled) {
+        if (!$property) {
             return $content;
         }
 

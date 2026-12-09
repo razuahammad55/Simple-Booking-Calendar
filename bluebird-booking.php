@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations for Bluebird Estate with two-way Airbnb and VRBO calendar sync.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,8 +37,8 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Core constants.
-define('BBE_VERSION', '1.1.0');
-define('BBE_DB_VERSION', '1.0.0');
+define('BBE_VERSION', '1.2.0');
+define('BBE_DB_VERSION', '1.1.0');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));

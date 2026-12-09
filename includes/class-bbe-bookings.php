@@ -115,7 +115,7 @@ class BBE_Bookings {
         }
 
         $property = $this->plugin->properties->get(intval($data['property_id']));
-        if (!$property || !$property->enabled) {
+        if (!$property) {
             return array(
                 'success' => false,
                 'message' => __('This suite is not currently accepting bookings.', 'bluebird-booking'),

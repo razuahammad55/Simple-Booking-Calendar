@@ -315,10 +315,13 @@
         var $btn = $(this);
         var $input = $btn.siblings('.bbe-copy-input');
 
+        var $label = $btn.find('.bbe-copy-label');
+        var target = $label.length ? $label : $btn;
+
         function done() {
-            var original = $btn.text();
-            $btn.text(t('copied', 'Copied'));
-            setTimeout(function () { $btn.text(original); }, 1600);
+            var original = target.text();
+            target.text(t('copied', 'Copied'));
+            setTimeout(function () { target.text(original); }, 1600);
         }
 
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -335,13 +338,19 @@
     $('#bbe-add-feed').on('click', function () {
         var $row = $('#bbe-feeds .bbe-feed-row').first().clone();
 
-        $row.find('input[type="text"], input[type="url"]').val('');
+        $row.find('input[type="url"]').val('');
         $row.find('input[type="hidden"]').val('');
-        $row.find('input[type="checkbox"]').prop('checked', true);
+        $row.find('select').prop('selectedIndex', 0);
         $row.find('.bbe-feed-status').remove();
 
+        // The enabled checkbox is indexed by row, so the clone needs a fresh
+        // index or two rows would post to the same slot.
+        var $check = $row.find('input[type="checkbox"]');
+        var index = $('#bbe-feeds .bbe-feed-row').length;
+        $check.attr('name', 'bbe_feed_enabled[' + index + ']').prop('checked', true);
+
         $('#bbe-feeds').append($row);
-        $row.find('.bbe-feed-label').focus();
+        $row.find('.bbe-feed-url').focus();
     });
 
     $(document).on('click', '.bbe-feed-remove', function () {
@@ -350,10 +359,164 @@
         if ($('#bbe-feeds .bbe-feed-row').length > 1) {
             $row.remove();
         } else {
-            $row.find('input[type="text"], input[type="url"]').val('');
+            // Never leave the panel without a row to type into.
+            $row.find('input[type="url"]').val('');
             $row.find('input[type="hidden"]').val('');
         }
     });
+
+    /* --------------------------------------------------------------- gallery */
+
+    var galleryFrame = null;
+
+    function refreshGallery() {
+        var $gallery = $('#bbe-gallery');
+        var ids = [];
+
+        $gallery.find('.bbe-gallery-item').each(function () {
+            ids.push($(this).data('id'));
+        });
+
+        $('#bbe-gallery-ids').val(ids.join(','));
+    }
+
+    $(document).on('click', '#bbe-gallery-add', function (e) {
+        e.preventDefault();
+
+        if (!window.wp || !window.wp.media) {
+            window.alert(t('noMedia', 'The media library is not available on this screen.'));
+            return;
+        }
+
+        if (!galleryFrame) {
+            galleryFrame = window.wp.media({
+                title: t('addImages', 'Add Images'),
+                button: { text: t('useImages', 'Use these images') },
+                library: { type: 'image' },
+                multiple: 'add'
+            });
+
+            galleryFrame.on('select', function () {
+                var selection = galleryFrame.state().get('selection');
+
+                selection.each(function (attachment) {
+                    var data = attachment.toJSON();
+                    var size = data.sizes && (data.sizes.medium || data.sizes.thumbnail);
+                    var url = size ? size.url : data.url;
+
+                    if ($('#bbe-gallery .bbe-gallery-item[data-id="' + data.id + '"]').length) {
+                        return;
+                    }
+
+                    var $item = $('<div class="bbe-gallery-item" />').attr('data-id', data.id);
+                    $item.append($('<img />').attr('src', url).attr('alt', ''));
+                    $item.append('<button type="button" class="bbe-gallery-remove" aria-label="' +
+                        t('removeImage', 'Remove image') + '">&times;</button>');
+
+                    $('#bbe-gallery').append($item);
+                });
+
+                refreshGallery();
+            });
+        }
+
+        galleryFrame.open();
+    });
+
+    $(document).on('click', '.bbe-gallery-remove', function (e) {
+        e.preventDefault();
+        $(this).closest('.bbe-gallery-item').remove();
+        refreshGallery();
+    });
+
+    /* Drag to reorder: the DOM order is the gallery order. */
+    (function () {
+        var dragEl = null;
+
+        $(document).on('dragstart', '.bbe-gallery-item', function (e) {
+            dragEl = this;
+            $(this).addClass('is-dragging');
+            if (e.originalEvent && e.originalEvent.dataTransfer) {
+                e.originalEvent.dataTransfer.effectAllowed = 'move';
+                // Firefox needs data set for a drag to start at all.
+                e.originalEvent.dataTransfer.setData('text/plain', '');
+            }
+        });
+
+        $(document).on('dragend', '.bbe-gallery-item', function () {
+            $(this).removeClass('is-dragging');
+            dragEl = null;
+            refreshGallery();
+        });
+
+        $(document).on('dragover', '#bbe-gallery', function (e) {
+            e.preventDefault();
+        });
+
+        $(document).on('drop', '#bbe-gallery', function (e) {
+            e.preventDefault();
+
+            if (!dragEl) {
+                return;
+            }
+
+            var target = $(e.target).closest('.bbe-gallery-item')[0];
+
+            if (target && target !== dragEl) {
+                $(dragEl).insertBefore(target);
+            } else if (!target) {
+                $(this).append(dragEl);
+            }
+
+            refreshGallery();
+        });
+    })();
+
+    /* ------------------------------------------------- rate is required */
+
+    (function () {
+        var $rate = $('#bbe_nightly_rate');
+        var $note = $('#bbe-rate-note');
+
+        if (!$rate.length) {
+            return;
+        }
+
+        function hasRate() {
+            var value = parseFloat(String($rate.val()).replace(',', '.'));
+            return !isNaN(value) && value > 0;
+        }
+
+        function sync() {
+            if (!$note.length) {
+                return;
+            }
+            $note.prop('hidden', hasRate());
+        }
+
+        $rate.on('input change', sync);
+        sync();
+
+        // Catch the click before WordPress submits, so the message appears
+        // next to the field instead of the page reloading to a draft.
+        $('#publish, #save-post').on('click', function (e) {
+            if (hasRate()) {
+                return;
+            }
+
+            e.preventDefault();
+            e.stopImmediatePropagation();
+
+            $rate.trigger('focus');
+
+            if ($note.length) {
+                $note.prop('hidden', false);
+                $note[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else {
+                window.alert(t('rateRequired', 'Please enter a nightly rate before publishing this suite.'));
+            }
+        });
+    })();
 
     /* ------------------------------------------------------------ colour fields */
 
