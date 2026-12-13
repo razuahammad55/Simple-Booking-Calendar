@@ -32,6 +32,25 @@ class BBE_Ical_Sync {
     /** How many events a feed may lose before we refuse to reconcile. */
     const MAX_SHRINK_RETENTION = 0.5;
 
+    /**
+     * Per-suite work handles, stored as a non-autoloaded option.
+     *
+     * The cron tick does not download anything. It claims a slice of suites
+     * that are due and fires one loopback request per suite, so every suite
+     * downloads in parallel - exactly what the "Sync all now" button does -
+     * while no visitor's page load waits for a single byte of it.
+     */
+    const QUEUE = 'bbe_ical_queue';
+
+    /** Non-autoloaded timestamp of the queue's next sweep. */
+    const NEXT_SWEEP = 'bbe_ical_next_sweep';
+
+    /** Suites claimed per tick. Parallel, so this bounds load, not latency. */
+    const BATCH = 25;
+
+    /** Give up on a suite whose worker never reported back. */
+    const HANDLE_TTL = 300;
+
     public function __construct($plugin) {
         $this->plugin = $plugin;
 
@@ -40,6 +59,15 @@ class BBE_Ical_Sync {
 
         // Reschedule when the interval setting changes.
         add_action('update_option_bbe_settings', array($this, 'maybe_reschedule'), 10, 2);
+
+        // Self-heal the schedule. It used to be created only on activation, so
+        // any site that updated the plugin in place never got a timer at all -
+        // which is why external cron services had nothing to run.
+        add_action('init', array($this, 'maybe_schedule'));
+
+        // The per-suite worker the cron tick calls.
+        add_action('wp_ajax_bbe_ical_run_suite', array($this, 'handle_worker'));
+        add_action('wp_ajax_nopriv_bbe_ical_run_suite', array($this, 'handle_worker'));
     }
 
     /**
@@ -50,13 +78,14 @@ class BBE_Ical_Sync {
         $minutes  = isset($settings['ical_sync_interval']) ? intval($settings['ical_sync_interval']) : 30;
         $minutes  = max(5, min(720, $minutes));
 
+        // The tick that hands work to the background. It is deliberately
+        // short: each tick just checks saved timestamps and fires a few
+        // requests, and each suite's own due time controls how often it is
+        // actually downloaded. A short tick therefore spreads the whole site's
+        // downloads out instead of firing them all at once.
         $schedules['bbe_ical_interval'] = array(
-            'interval' => $minutes * MINUTE_IN_SECONDS,
-            'display'  => sprintf(
-                /* translators: %d: minutes */
-                __('Every %d minutes (Bluebird sync)', 'bluebird-booking'),
-                $minutes
-            ),
+            'interval' => max(MINUTE_IN_SECONDS, intval(($minutes * MINUTE_IN_SECONDS) / 3)),
+            'display'  => __('Bluebird sync tick', 'bluebird-booking'),
         );
 
         return $schedules;
@@ -114,9 +143,26 @@ class BBE_Ical_Sync {
         $last_run     = get_option('bbe_ical_last_run', '');
         $last_success = get_option('bbe_ical_last_success', '');
 
+        // "Overdue" now means the oldest suite has gone well past its refresh
+        // window, which is what a user actually cares about. The tick running
+        // late on its own is harmless because it carries no downloads.
+        $oldest = 0;
+        $suites = 0;
+
+        foreach ($this->suite_jobs() as $job) {
+            $suites++;
+            $state = $this->plugin->cpt->get_feed_state($job['post_id']);
+
+            foreach ($state as $entry) {
+                $at = !empty($entry['last_sync']) ? strtotime($entry['last_sync']) : 0;
+                // A suite that has never synced counts as infinitely old.
+                $oldest = ($oldest === 0 || $at < $oldest) ? ($at ? $at : 1) : $oldest;
+            }
+        }
+
         $overdue = false;
-        if ($last_run) {
-            $overdue = (time() - strtotime($last_run)) > ($interval * 2 * MINUTE_IN_SECONDS);
+        if ($suites > 0 && $oldest > 0) {
+            $overdue = (time() - $oldest) > ($interval * 3 * MINUTE_IN_SECONDS);
         }
 
         return array(
@@ -126,6 +172,7 @@ class BBE_Ical_Sync {
             'last_success' => $last_success ? strtotime($last_success) : 0,
             'overdue'      => $overdue,
             'interval'     => $interval,
+            'suites'       => $suites,
             'wp_cron_off'  => defined('DISABLE_WP_CRON') && DISABLE_WP_CRON,
         );
     }
@@ -136,47 +183,341 @@ class BBE_Ical_Sync {
      * @return array Summary.
      */
     public function run_all() {
-        $summary = array('feeds' => 0, 'imported' => 0, 'removed' => 0, 'errors' => 0, 'skipped' => 0);
+        // This is a dispatcher, not a downloader. It claims a slice of suites
+        // that are due and starts each one in its own background request, then
+        // returns. Nothing here waits on Airbnb, so the tick finishes in
+        // milliseconds no matter how many suites exist.
+        $queue = $this->get_queue();
 
-        $lock_token = uniqid('bbe', true);
-
-        if (!get_transient(self::LOCK)) {
-            set_transient(self::LOCK, $lock_token, 10 * MINUTE_IN_SECONDS);
-        } else {
-            return $summary; // Another run is in progress.
+        if (!empty($queue['running']) && (time() - intval($queue['running'])) < self::HANDLE_TTL) {
+            // The previous tick is still in flight: let it finish rather than
+            // stacking a second wave of downloads on top of it.
+            $this->schedule_next_sweep();
+            return array('feeds' => 0, 'imported' => 0, 'removed' => 0, 'errors' => 0, 'skipped' => 0, 'dispatched' => 0, 'busy' => true);
         }
 
-        $properties = $this->plugin->properties->get_all(true);
+        $handles  = array();
+        $started  = 0;
+        $now      = time();
 
-        foreach ($properties as $property) {
+        foreach ($this->suite_jobs() as $job) {
+            if ($started >= self::BATCH) {
+                break;
+            }
+
+            if (!$job['due']) {
+                continue;
+            }
+
+            if (empty($job['feeds'])) {
+                continue;
+            }
+
+            $this->spawn($job['property_id']);
+            $handles[] = array(
+                'property_id' => intval($job['property_id']),
+                'started'     => $now,
+            );
+            $started++;
+        }
+
+        $this->set_queue(array(
+            'running' => $started > 0 ? $now : 0,
+            'handles' => $handles,
+        ));
+
+        if ($started > 0) {
+            update_option('bbe_ical_last_run', current_time('mysql'), false);
+        }
+
+        $this->schedule_next_sweep();
+
+        return array(
+            'feeds'      => 0,
+            'imported'   => 0,
+            'removed'    => 0,
+            'errors'     => 0,
+            'skipped'    => 0,
+            'dispatched' => $started,
+            'busy'       => false,
+        );
+    }
+
+    /* ------------------------------------------------------------- dispatch */
+
+    /**
+     * Every suite that has at least one active feed, with its due state.
+     *
+     * A suite is due when any of its feeds has never synced, has an error to
+     * retry, or is older than the refresh window. Reads post meta in one
+     * pass per suite and never touches the network.
+     *
+     * @return array
+     */
+    private function suite_jobs() {
+        $jobs  = array();
+        $props = $this->plugin->properties->get_all(true);
+
+        if (!is_array($props)) {
+            return $jobs;
+        }
+
+        foreach ($props as $property) {
             $feeds = $this->plugin->cpt->get_feeds($property->post_id);
 
+            if (empty($feeds)) {
+                continue;
+            }
+
+            $state = $this->plugin->cpt->get_feed_state($property->post_id);
+            $due   = false;
+            $count = 0;
+
             foreach ($feeds as $feed) {
+                // "Active" is the single rule for every path now: automatic
+                // and the Sync now button both honour it.
                 if (empty($feed['enabled']) || empty($feed['url'])) {
                     continue;
                 }
 
-                $summary['feeds']++;
-                $result = $this->sync_feed($property, $feed);
+                $count++;
+                $fid  = isset($feed['id']) ? $feed['id'] : '';
+                $last = ($fid && isset($state[$fid]['last_sync'])) ? strtotime($state[$fid]['last_sync']) : 0;
 
-                if (is_wp_error($result)) {
-                    $summary['errors']++;
-                } else {
-                    $summary['imported'] += $result['imported'];
-                    $summary['removed']  += $result['removed'];
-                    $summary['skipped']  += $result['skipped'];
+                if (!$last || (time() - $last) >= $this->refresh_seconds()) {
+                    $due = true;
                 }
+            }
+
+            if ($count === 0) {
+                continue;
+            }
+
+            $jobs[] = array(
+                'property_id' => $property->id,
+                'post_id'     => $property->post_id,
+                'feeds'       => $count,
+                'due'         => $due,
+            );
+        }
+
+        return $jobs;
+    }
+
+    /**
+     * Start one suite's sync in a background request.
+     *
+     * The request is non-blocking with a tiny timeout, so we hand it over and
+     * move on immediately. Whatever it costs - a fast feed or a link that hangs
+     * for twenty seconds - is spent in its own request, never in a page load.
+     */
+    private function spawn($property_id) {
+        $token = $this->worker_token($property_id);
+
+        wp_remote_post(
+            admin_url('admin-ajax.php'),
+            array(
+                'timeout'     => 0.01,
+                'blocking'    => false,
+                'sslverify'   => false,
+                'redirection' => 0,
+                'body'        => array(
+                    'action'      => 'bbe_ical_run_suite',
+                    'property'    => intval($property_id),
+                    'token'       => $token,
+                ),
+            )
+        );
+    }
+
+    /**
+     * Signed token for one suite, valid for one hour.
+     *
+     * A nonce cannot be used here: this request carries no cookies, so there is
+     * no user session to tie it to. A time-boxed hash of the suite ID plus the
+     * site secret is the equivalent guard, and it is not guessable.
+     *
+     * @return string
+     */
+    private function worker_token($property_id) {
+        $bucket = (string) floor(time() / HOUR_IN_SECONDS);
+
+        return wp_hash('bbe_ical|' . intval($property_id) . '|' . $bucket);
+    }
+
+    /**
+     * Handle one suite's background sync.
+     */
+    public function handle_worker() {
+        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
+        $token       = isset($_POST['token']) ? sanitize_text_field(wp_unslash($_POST['token'])) : '';
+
+        // This endpoint is reachable by anyone, so two independent gates guard
+        // it: a signed, time-boxed token that only this site can produce, and a
+        // per-suite cooldown so a replayed token cannot be used to hammer an
+        // external provider.
+        $bucket = (string) floor(time() / HOUR_IN_SECONDS);
+        $valid  = wp_hash('bbe_ical|' . $property_id . '|' . $bucket);
+        $prev   = wp_hash('bbe_ical|' . $property_id . '|' . (string) (intval($bucket) - 1));
+
+        $ok = $token && $property_id && (hash_equals($valid, $token) || hash_equals($prev, $token));
+
+        if (!$ok) {
+            status_header(403);
+            wp_die('', '', array('response' => 403));
+        }
+
+        // A suite may be picked up at most once per cooldown, whatever the
+        // caller does. This bounds outbound requests to one per feed per window
+        // even if the token leaks.
+        $cool_key = 'bbe_ical_cool_' . $property_id;
+
+        if (get_transient($cool_key)) {
+            wp_die('', '', array('response' => 200));
+        }
+
+        set_transient($cool_key, 1, max(MINUTE_IN_SECONDS, (int) ($this->refresh_seconds() / 2)));
+
+        // Keep working even if the caller disconnects, and keep the response
+        // away from the guest entirely.
+        ignore_user_abort(true);
+        @set_time_limit(0); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- some hosts disallow it; harmless when it fails.
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+
+        nocache_headers();
+
+        $this->sync_suite($property_id);
+
+        wp_die('', '', array('response' => 200));
+    }
+
+    /**
+     * Sync every active feed for one suite.
+     *
+     * @return array Summary.
+     */
+    public function sync_suite($property_id) {
+        $summary  = array('feeds' => 0, 'imported' => 0, 'removed' => 0, 'errors' => 0, 'skipped' => 0);
+        $property = $this->plugin->properties->get($property_id);
+
+        if (!$property) {
+            return $summary;
+        }
+
+        $feeds = $this->plugin->cpt->get_feeds($property->post_id);
+
+        foreach ($feeds as $feed) {
+            if (empty($feed['enabled']) || empty($feed['url'])) {
+                continue;
+            }
+
+            $summary['feeds']++;
+
+            $result = $this->sync_feed($property, $feed);
+
+            if (is_wp_error($result)) {
+                $summary['errors']++;
+            } else {
+                $summary['imported'] += $result['imported'];
+                $summary['removed']  += $result['removed'];
+                $summary['skipped']  += $result['skipped'];
             }
         }
 
-        update_option('bbe_ical_last_run', current_time('mysql'), false);
-
-        // Only the process holding the lock clears it.
-        if (get_transient(self::LOCK) === $lock_token) {
-            delete_transient(self::LOCK);
-        }
+        $this->release_handle($property_id);
 
         return $summary;
+    }
+
+    /**
+     * Remove a suite from the in-flight list so the next tick can claim it.
+     */
+    private function release_handle($property_id) {
+        $queue = $this->get_queue();
+        $left  = array();
+
+        foreach ($queue['handles'] as $handle) {
+            if (intval($handle['property_id']) !== intval($property_id)) {
+                $left[] = $handle;
+            }
+        }
+
+        $this->set_queue(array(
+            'running' => empty($left) ? 0 : $queue['running'],
+            'handles' => $left,
+        ));
+    }
+
+    private function get_queue() {
+        $queue = get_option(self::QUEUE, array());
+
+        if (!is_array($queue)) {
+            $queue = array();
+        }
+
+        return array(
+            'running' => isset($queue['running']) ? intval($queue['running']) : 0,
+            'handles' => isset($queue['handles']) && is_array($queue['handles']) ? $queue['handles'] : array(),
+        );
+    }
+
+    private function set_queue($queue) {
+        update_option(self::QUEUE, $queue, false);
+    }
+
+
+    /**
+     * How long a suite stays fresh before it is downloaded again.
+     *
+     * Follows the site's refresh setting so the UI keeps meaning what it says.
+     *
+     * @return int Seconds.
+     */
+    private function refresh_seconds() {
+        $settings = get_option('bbe_settings', array());
+        $minutes  = isset($settings['ical_sync_interval']) ? intval($settings['ical_sync_interval']) : 30;
+        $minutes  = max(5, min(720, $minutes));
+
+        return $minutes * MINUTE_IN_SECONDS;
+    }
+
+    /**
+     * Make sure the recurring tick exists.
+     *
+     * The tick is cheap: it only looks at saved timestamps and hands over
+     * background requests. Spacing between downloads comes from each suite's
+     * own "due" time, not from the tick frequency.
+     */
+    private function schedule_next_sweep() {
+        if (!wp_next_scheduled(self::CRON_HOOK)) {
+            wp_schedule_event(time() + MINUTE_IN_SECONDS, 'bbe_ical_interval', self::CRON_HOOK);
+        }
+    }
+
+    /**
+     * Create the recurring event if it is missing.
+     *
+     * Runs on init but exits on one function call in the normal case, so it
+     * costs almost nothing per request. This is what repairs installs where the
+     * timer was never created because the plugin was updated rather than
+     * reactivated.
+     */
+    public function maybe_schedule() {
+        if (wp_next_scheduled(self::CRON_HOOK)) {
+            return;
+        }
+
+        if (get_transient('bbe_ical_schedule_guard')) {
+            return;
+        }
+
+        // One repair attempt per hour at most, so a site that keeps losing the
+        // event cannot turn this into a write on every page load.
+        set_transient('bbe_ical_schedule_guard', 1, HOUR_IN_SECONDS);
+
+        self::schedule_events();
     }
 
     /**

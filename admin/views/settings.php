@@ -73,18 +73,21 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
             </div>
         </div>
 
-        <?php if (!$wp_cron_disabled) : ?>
-            <div class="bbe-callout">
-                <strong><?php esc_html_e('Make sync reliable with a real cron job', 'bluebird-booking'); ?></strong>
-                <p>
-                    <?php esc_html_e('WordPress runs scheduled tasks only when someone visits the site. On a quiet site the sync can fall hours behind. A server cron job every 15 minutes keeps availability accurate.', 'bluebird-booking'); ?>
-                </p>
-                <code>*/15 * * * * wget -q -O - <?php echo esc_html(site_url('wp-cron.php?doing_wp_cron')); ?> &gt;/dev/null 2&gt;&amp;1</code>
+        <div class="bbe-callout">
+            <strong><?php esc_html_e('How automatic sync works', 'bluebird-booking'); ?></strong>
+            <p>
+                <?php esc_html_e('Each refresh runs in the background, one request per suite, so visitors never wait and a slow calendar can only slow down its own suite. Suites are refreshed on a rolling basis rather than all at the same moment.', 'bluebird-booking'); ?>
+            </p>
+            <?php if ($wp_cron_disabled) : ?>
                 <p class="bbe-muted">
-                    <?php esc_html_e('No server access? Any free cron service (e.g. cron-job.org) can call the same URL every 15 minutes.', 'bluebird-booking'); ?>
+                    <?php esc_html_e('Scheduled tasks are switched off on this site, so automatic refresh will not run. Press “Sync all now” whenever you need current dates.', 'bluebird-booking'); ?>
                 </p>
-            </div>
-        <?php endif; ?>
+            <?php else : ?>
+                <p class="bbe-muted">
+                    <?php esc_html_e('WordPress runs scheduled tasks when someone visits the site. On a site with steady traffic that is enough. If your site gets very little traffic and you need tighter timing, ask your host to run wp-cron.php every 5 minutes.', 'bluebird-booking'); ?>
+                </p>
+            <?php endif; ?>
+        </div>
 
         <div class="bbe-health-feeds">
             <h3><?php esc_html_e('Connected suites', 'bluebird-booking'); ?></h3>
@@ -186,7 +189,7 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                 <label class="bbe-field">
                     <span><?php esc_html_e('Refresh imported calendars', 'bluebird-booking'); ?></span>
                     <select name="ical_sync_interval">
-                        <?php foreach (array(15, 30, 60, 120) as $mins) : ?>
+                        <?php foreach (array(5, 15, 30, 60, 120) as $mins) : ?>
                             <option value="<?php echo esc_attr($mins); ?>" <?php selected(intval($settings['ical_sync_interval']), $mins); ?>>
                                 <?php echo esc_html(sprintf(__('Every %d minutes', 'bluebird-booking'), $mins)); ?>
                             </option>

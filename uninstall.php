@@ -25,6 +25,8 @@ $options = array(
     'bbe_schema_ready',
     'bbe_ical_last_run',
     'bbe_ical_last_success',
+    'bbe_ical_queue',
+    'bbe_ical_next_sweep',
 );
 
 foreach ($options as $option) {

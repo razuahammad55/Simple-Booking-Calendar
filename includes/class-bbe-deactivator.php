@@ -17,8 +17,13 @@ class BBE_Deactivator {
      * We do NOT delete booking data on deactivation per requirements.
      */
     public static function deactivate() {
-        // Nothing to do - data is preserved.
-        // Users can delete data via uninstall if they choose.
+        // Remove the recurring sync tick so nothing keeps running (or firing
+        // loopback requests) while the plugin is inactive. Booking data is
+        // preserved; only the schedule is cleared.
+        if (class_exists('BBE_Ical_Sync')) {
+            BBE_Ical_Sync::unschedule_events();
+        }
+
         flush_rewrite_rules();
     }
 }

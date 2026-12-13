@@ -373,28 +373,32 @@ class BBE_Admin {
             wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
         }
 
-        $feeds   = $this->plugin->cpt->get_feeds($property->post_id);
-        $imported = 0;
-        $removed  = 0;
-        $errors   = array();
-
-        foreach ($feeds as $feed) {
-            if (empty($feed['url'])) {
-                continue;
-            }
-
-            $result = $this->plugin->ical_sync->sync_feed($property, $feed);
-
-            if (is_wp_error($result)) {
-                $errors[] = $feed['label'] . ': ' . $result->get_error_message();
-            } else {
-                $imported += $result['imported'];
-                $removed  += $result['removed'];
-            }
-        }
+        $feeds = $this->plugin->cpt->get_feeds($property->post_id);
 
         if (empty($feeds)) {
             wp_send_json_error(array('message' => __('No calendars are connected to this suite yet.', 'bluebird-booking')));
+        }
+
+        // One shared path with the automatic sync, so the Active switch means
+        // the same thing whether a person pressed the button or a timer did.
+        $summary = $this->plugin->ical_sync->sync_suite($property->id);
+
+        if ($summary['feeds'] === 0) {
+            wp_send_json_error(array('message' => __('No active calendars on this suite. Tick “Active” next to a calendar to sync it.', 'bluebird-booking')));
+        }
+
+        $imported = $summary['imported'];
+        $removed  = $summary['removed'];
+        $errors   = array();
+
+        if ($summary['errors'] > 0) {
+            $state = $this->plugin->cpt->get_feed_state($property->post_id);
+            foreach ($feeds as $feed) {
+                $fid = isset($feed['id']) ? $feed['id'] : '';
+                if ($fid && !empty($state[$fid]['last_error'])) {
+                    $errors[] = $feed['label'] . ': ' . $state[$fid]['last_error'];
+                }
+            }
         }
 
         if (!empty($errors)) {
