@@ -77,12 +77,20 @@ class BBE_Settings {
     public function save_settings($input) {
         $defaults  = $this->defaults();
         $sanitized = array();
+        $existing  = get_option('bbe_settings', array());
+        $existing  = is_array($existing) ? $existing : array();
 
         foreach ($defaults as $key => $default_value) {
             if (!isset($input[$key])) {
                 // Checkboxes are absent when unchecked.
                 if (in_array($key, $this->checkbox_keys(), true)) {
                     $sanitized[$key] = 0;
+                } elseif (in_array($key, $this->hidden_keys(), true)) {
+                    // Not on the form any more. Keep whatever the site already
+                    // has instead of silently resetting it to the default, so
+                    // removing a field from the UI never changes behaviour.
+                    $stored = isset($existing[$key]) ? $existing[$key] : $default_value;
+                    $sanitized[$key] = $stored;
                 } else {
                     $sanitized[$key] = $default_value;
                 }
@@ -165,6 +173,21 @@ class BBE_Settings {
         update_option('bbe_settings', $sanitized);
 
         return $sanitized;
+    }
+
+    /**
+     * Settings that stay in the database but are no longer shown on the form.
+     *
+     * They are kept so an existing site's behaviour never changes underneath
+     * it just because a control was removed from the screen.
+     *
+     * @return array
+     */
+    public function hidden_keys() {
+        return array(
+            'min_advance_days',
+            'max_advance_days',
+        );
     }
 
     /**

@@ -45,8 +45,16 @@ class BBE_Ical_Sync {
     /** Non-autoloaded timestamp of the queue's next sweep. */
     const NEXT_SWEEP = 'bbe_ical_next_sweep';
 
-    /** Suites claimed per tick. Parallel, so this bounds load, not latency. */
-    const BATCH = 25;
+    /**
+     * Suites claimed per tick.
+     *
+     * Not all of them at once: firing 25 simultaneous requests on a small
+     * shared host can exhaust its worker pool and stall the site, which is the
+     * exact opposite of the goal. Eight at a time is fast enough that a 25-suite
+     * site is fully refreshed in three ticks, and safe enough not to trip a
+     * host's connection limit.
+     */
+    const BATCH = 8;
 
     /** Give up on a suite whose worker never reported back. */
     const HANDLE_TTL = 300;
@@ -65,6 +73,9 @@ class BBE_Ical_Sync {
         // which is why external cron services had nothing to run.
         add_action('init', array($this, 'maybe_schedule'));
 
+        // Follow-up tick when a batch did not cover everything that was due.
+        add_action('bbe_ical_catch_up', array($this, 'run_all'));
+
         // The per-suite worker the cron tick calls.
         add_action('wp_ajax_bbe_ical_run_suite', array($this, 'handle_worker'));
         add_action('wp_ajax_nopriv_bbe_ical_run_suite', array($this, 'handle_worker'));
@@ -78,13 +89,13 @@ class BBE_Ical_Sync {
         $minutes  = isset($settings['ical_sync_interval']) ? intval($settings['ical_sync_interval']) : 30;
         $minutes  = max(5, min(720, $minutes));
 
-        // The tick that hands work to the background. It is deliberately
-        // short: each tick just checks saved timestamps and fires a few
-        // requests, and each suite's own due time controls how often it is
-        // actually downloaded. A short tick therefore spreads the whole site's
-        // downloads out instead of firing them all at once.
+        // The tick that hands work to the background. Each tick only checks
+        // saved timestamps and starts a batch of requests, so it is cheap; each
+        // suite's own due time controls how often it is actually downloaded.
+        // A shorter tick than the window spreads downloads out instead of
+        // firing a whole site at one instant.
         $schedules['bbe_ical_interval'] = array(
-            'interval' => max(MINUTE_IN_SECONDS, intval(($minutes * MINUTE_IN_SECONDS) / 3)),
+            'interval' => max(MINUTE_IN_SECONDS, intval($minutes / 3) * MINUTE_IN_SECONDS),
             'display'  => __('Bluebird sync tick', 'bluebird-booking'),
         );
 
@@ -199,18 +210,22 @@ class BBE_Ical_Sync {
         $handles  = array();
         $started  = 0;
         $now      = time();
+        $jobs     = $this->suite_jobs();
+        $due      = array();
 
-        foreach ($this->suite_jobs() as $job) {
-            if ($started >= self::BATCH) {
+        foreach ($jobs as $job) {
+            if (!empty($job['feeds']) && $job['due']) {
+                $due[] = $job;
+            }
+        }
+
+        // A small site can afford to refresh everything in one tick, which is
+        // what makes a 5-minute window meaningful: 5 suites means 5 requests.
+        $limit = count($jobs) <= self::BATCH ? count($jobs) : self::BATCH;
+
+        foreach ($due as $job) {
+            if ($started >= $limit) {
                 break;
-            }
-
-            if (!$job['due']) {
-                continue;
-            }
-
-            if (empty($job['feeds'])) {
-                continue;
             }
 
             $this->spawn($job['property_id']);
@@ -224,6 +239,10 @@ class BBE_Ical_Sync {
         $this->set_queue(array(
             'running' => $started > 0 ? $now : 0,
             'handles' => $handles,
+            // Suites that were due but did not fit in this tick. The next tick
+            // picks them up straight away instead of leaving them a whole
+            // refresh window behind.
+            'pending' => count($due) - $started,
         ));
 
         if ($started > 0) {
@@ -232,6 +251,10 @@ class BBE_Ical_Sync {
 
         $this->schedule_next_sweep();
 
+        if (($started > 0) && (count($due) > $started)) {
+            $this->schedule_catch_up();
+        }
+
         return array(
             'feeds'      => 0,
             'imported'   => 0,
@@ -239,6 +262,7 @@ class BBE_Ical_Sync {
             'errors'     => 0,
             'skipped'    => 0,
             'dispatched' => $started,
+            'pending'    => count($due) - $started,
             'busy'       => false,
         );
     }
@@ -447,6 +471,7 @@ class BBE_Ical_Sync {
         $this->set_queue(array(
             'running' => empty($left) ? 0 : $queue['running'],
             'handles' => $left,
+            'pending' => $queue['pending'],
         ));
     }
 
@@ -460,6 +485,7 @@ class BBE_Ical_Sync {
         return array(
             'running' => isset($queue['running']) ? intval($queue['running']) : 0,
             'handles' => isset($queue['handles']) && is_array($queue['handles']) ? $queue['handles'] : array(),
+            'pending' => isset($queue['pending']) ? intval($queue['pending']) : 0,
         );
     }
 
@@ -491,9 +517,30 @@ class BBE_Ical_Sync {
      * own "due" time, not from the tick frequency.
      */
     private function schedule_next_sweep() {
-        if (!wp_next_scheduled(self::CRON_HOOK)) {
-            wp_schedule_event(time() + MINUTE_IN_SECONDS, 'bbe_ical_interval', self::CRON_HOOK);
+        if (wp_next_scheduled(self::CRON_HOOK)) {
+            return;
         }
+
+        wp_schedule_event(time() + MINUTE_IN_SECONDS, 'bbe_ical_interval', self::CRON_HOOK);
+    }
+
+    /**
+     * Queue a follow-up tick shortly after this one when work was left over.
+     *
+     * Uses a single event rather than waiting for the recurring tick, so a site
+     * with more suites than one batch refreshes in a minute or two rather than
+     * gradually over several windows.
+     */
+    private function schedule_catch_up() {
+        $hook = 'bbe_ical_catch_up';
+
+        // wp_next_scheduled() answers for that hook only. The recurring tick
+        // uses a different hook, so it can never mask this one.
+        if (wp_next_scheduled($hook)) {
+            return;
+        }
+
+        wp_schedule_single_event(time() + (MINUTE_IN_SECONDS * 2), $hook);
     }
 
     /**

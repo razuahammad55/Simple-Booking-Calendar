@@ -161,14 +161,6 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                     <span><?php esc_html_e('Maximum nights', 'bluebird-booking'); ?></span>
                     <input type="number" min="1" name="max_stay_nights" value="<?php echo esc_attr($settings['max_stay_nights']); ?>">
                 </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Minimum advance (days)', 'bluebird-booking'); ?></span>
-                    <input type="number" min="0" name="min_advance_days" value="<?php echo esc_attr($settings['min_advance_days']); ?>">
-                </label>
-                <label class="bbe-field">
-                    <span><?php esc_html_e('Maximum advance (days)', 'bluebird-booking'); ?></span>
-                    <input type="number" min="1" name="max_advance_days" value="<?php echo esc_attr($settings['max_advance_days']); ?>">
-                </label>
             </div>
 
             <div class="bbe-toggles">
