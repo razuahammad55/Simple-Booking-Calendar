@@ -204,6 +204,15 @@ class BBE_Availability {
         // Pending requests do not occupy nights, so they are filtered out here.
         $non_blocking = $this->plugin->db->non_blocking_statuses();
 
+        // With turnover allowed a stay occupies [check_in, check_out), which
+        // leaves its checkout date bookable for the next arrival. With turnover
+        // switched off that day is closed too: no stay may start on it, and no
+        // stay may end on it either, because ending there would need the night
+        // before it, which the departing guest is still using. The stay
+        // therefore occupies [check_in, check_out] and the next arrival is the
+        // day after.
+        $turnover = $this->plugin->db->allows_turnover();
+
         $availability = array();
         $days_in_month = intval(gmdate('t', strtotime($start_date)));
 
@@ -239,14 +248,27 @@ class BBE_Availability {
             }
 
             foreach ($blocked as $block) {
-                if ($date >= $block->start_date && $date < $block->end_date) {
-                    $availability[$date]['available'] = false;
-                    $availability[$date]['status']    = strpos($block->source, 'ical:') === 0 ? 'blocked' : 'blocked';
-                    $availability[$date]['block_id']  = $block->id;
-                    $availability[$date]['source']    = $block->source;
-                    $availability[$date]['label']     = $block->reason;
-                    break;
+                // Same rule as bookings: a block from the 10th to the 15th holds
+                // the nights 10-14, and with turnover disabled the 15th is
+                // closed as an arrival too.
+                $last = ($block->end_date > $block->start_date)
+                    ? $block->end_date
+                    : $block->start_date;
+
+                if ($date < $block->start_date || $date > $last) {
+                    continue;
                 }
+
+                if ($turnover && $date === $last) {
+                    continue;
+                }
+
+                $availability[$date]['available'] = false;
+                $availability[$date]['status']    = 'blocked';
+                $availability[$date]['block_id']  = $block->id;
+                $availability[$date]['source']    = $block->source;
+                $availability[$date]['label']     = $block->reason;
+                break;
             }
 
             if (!$availability[$date]['available']) {
@@ -258,12 +280,27 @@ class BBE_Availability {
                     continue;
                 }
 
-                if ($date >= $booking->check_in && $date < $booking->check_out) {
-                    $availability[$date]['available']  = false;
-                    $availability[$date]['status']     = $booking->status;
-                    $availability[$date]['booking_id'] = $booking->id;
-                    break;
+                // A malformed row (zero nights, reversed) occupies just its
+                // check-in date and never gets the departure-day allowance,
+                // matching how ranges_collide() treats it, so it can never
+                // open a hole in the calendar.
+                $well_formed = $booking->check_out > $booking->check_in;
+                $last        = $well_formed ? $booking->check_out : $booking->check_in;
+
+                if ($date < $booking->check_in || $date > $last) {
+                    continue;
                 }
+
+                // The last day of a stay is its departure. It is only counted
+                // as taken when same-day turnover is switched off.
+                if ($well_formed && $turnover && $date === $last) {
+                    continue;
+                }
+
+                $availability[$date]['available']  = false;
+                $availability[$date]['status']     = $booking->status;
+                $availability[$date]['booking_id'] = $booking->id;
+                break;
             }
         }
 
