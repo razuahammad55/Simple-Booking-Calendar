@@ -107,17 +107,21 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
         <div class="bbe-callout">
             <strong><?php esc_html_e('How automatic sync works', 'bluebird-booking'); ?></strong>
             <p>
-                <?php if ($this->plugin->ical_sync->transport() === 'cli') : ?>
+                <?php if ($bbe_transport === 'cli') : ?>
                     <?php esc_html_e('Refresh runs in a separate PHP process, not on a visitor’s page and not as a request to your own site. Nothing waits for it, no firewall can block it, and it keeps to the interval whether or not anyone visits.', 'bluebird-booking'); ?>
-                <?php elseif ($this->plugin->ical_sync->transport() === 'inline') : ?>
+                <?php elseif ($bbe_transport === 'inline') : ?>
                     <?php esc_html_e('When a suite is due, the next visit starts the refresh and it completes after that visitor’s page has been sent. The visitor never waits, but the dates they see are one refresh behind.', 'bluebird-booking'); ?>
                 <?php else : ?>
                     <?php esc_html_e('When a suite is due, the plugin starts a background request to refresh it. Visitors never wait.', 'bluebird-booking'); ?>
                 <?php endif; ?>
             </p>
             <p class="bbe-muted">
-                <?php if ($this->plugin->ical_sync->transport() !== 'cli') : ?>
-                    <?php esc_html_e('This server does not allow starting a PHP process, so refresh needs a visit. Press “Test automatic sync” to re-check after changing hosts or PHP settings.', 'bluebird-booking'); ?>
+                <?php if ($bbe_transport === 'inline') : ?>
+                    <?php esc_html_e('This host does not allow the plugin to start a PHP process, so refresh runs after a page view. Any visit — a guest looking at the calendar, or you opening a page — is enough. On a free host with no server cron job, that visit is what starts it.', 'bluebird-booking'); ?>
+                <?php elseif ($bbe_transport === 'loopback') : ?>
+                    <?php esc_html_e('If background requests ever stop getting through, the plugin switches itself to “On page loads” so refresh keeps happening. Press “Test automatic sync” to check again now.', 'bluebird-booking'); ?>
+                <?php else : ?>
+                    <?php esc_html_e('Press “Test automatic sync” to re-check after changing hosts or PHP settings.', 'bluebird-booking'); ?>
                 <?php endif; ?>
             </p>
         </div>

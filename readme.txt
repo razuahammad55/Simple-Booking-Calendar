@@ -92,6 +92,19 @@ server cron job or a free external scheduler — see the plugin README.
 
 == Changelog ==
 
+= 1.5.1 =
+* Automatic refresh now works on hosts that disable PHP process functions, such
+  as InfinityFree. The plugin used to trust function_exists() and could pick a
+  background method the host silently refuses; it now calls the function to
+  check, falls back to refreshing after a page view, and reports the real
+  reason on the Sync & Settings screen.
+* A site left on the old "background requests" mode is detected and moved to
+  "on page loads" automatically when those requests stop arriving.
+
+= 1.5.0 =
+* Refresh can run in a separate PHP process (wp-cron.php), so it keeps to the
+  interval without depending on visitors or an outside cron service.
+
 = 1.0.0 =
 * Initial release: suites, reservation requests, approval workflow, email
   notifications, manual blocking, two-way iCal sync with Airbnb and VRBO.

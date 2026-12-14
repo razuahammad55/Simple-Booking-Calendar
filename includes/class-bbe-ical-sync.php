@@ -63,6 +63,16 @@ class BBE_Ical_Sync {
     /** Option recording which background methods this server supports. */
     const CAPABILITIES = 'bbe_ical_caps';
 
+    /**
+     * Bumped whenever the way we test a capability changes, so an answer cached
+     * by an older test is thrown away and taken again. 2 = calls the function
+     * instead of trusting function_exists().
+     */
+    const PROBE_VERSION = 2;
+
+    /** Last time a background request actually arrived and did work. */
+    const LOOPBACK_OK = 'bbe_ical_loopback_ok';
+
     /** How long a site waits between two inline pick-ups. */
     const PICKUP_GAP = 30;
 
@@ -296,6 +306,17 @@ class BBE_Ical_Sync {
                 'state'   => 'ok',
                 'message' => __('Everything is up to date.', 'bluebird-booking'),
                 'fix'     => '',
+            );
+        }
+
+        if ($this->transport() === 'cli' && !$this->probe_cli()) {
+            // The saved choice says "separate process" but this host refuses to
+            // start one, so nothing could ever trigger the work. Say so plainly
+            // instead of reporting health.
+            return array(
+                'state'   => 'blocked',
+                'message' => __('This host does not allow the plugin to start a separate PHP process, so the automatic refresh has nothing to run it.', 'bluebird-booking'),
+                'fix'     => __('Open this page once more and the plugin switches itself to “On page loads”, which does not need a separate process.', 'bluebird-booking'),
             );
         }
 
@@ -769,21 +790,93 @@ class BBE_Ical_Sync {
     public function can_cli() {
         $caps = get_option(self::CAPABILITIES, array());
 
-        if (isset($caps['cli'])) {
+        $current = isset($caps['probe']) && intval($caps['probe']) === self::PROBE_VERSION;
+
+        if ($current && isset($caps['cli'])) {
             return (bool) $caps['cli'];
         }
 
-        $ok = (function_exists('proc_open') || function_exists('exec')) && $this->php_binary() !== '';
+        $ok = $this->probe_cli();
 
         $this->remember_capability('cli', $ok);
 
         return $ok;
     }
 
+    /**
+     * Does this server really allow starting a process?
+     *
+     * function_exists() is not enough: hosts disable these with
+     * disable_functions, where the function still exists but calling it returns
+     * false. Trusting function_exists() is what put sites on a transport that
+     * then silently did nothing. The only honest test is to call it.
+     *
+     * @return bool
+     */
+    private function probe_cli() {
+        if ($this->php_binary() === '') {
+            return false;
+        }
+
+        if (!function_exists('proc_open') && !function_exists('exec')) {
+            return false;
+        }
+
+        if (function_exists('proc_open')) {
+            $spec = array(
+                0 => array('pipe', 'r'),
+                1 => array('pipe', 'w'),
+                2 => array('pipe', 'w'),
+            );
+
+            $pipes = array();
+
+            try {
+                $handle = @proc_open('echo BBE_YES', $spec, $pipes, ABSPATH); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- this is the probe.
+            } catch (Throwable $e) {
+                $handle = false;
+            }
+
+            if (is_resource($handle)) {
+                $out = '';
+
+                if (isset($pipes[1]) && is_resource($pipes[1])) {
+                    $out = trim((string) stream_get_contents($pipes[1]));
+                    fclose($pipes[1]);
+                }
+
+                foreach ($pipes as $pipe) {
+                    if (is_resource($pipe)) {
+                        fclose($pipe);
+                    }
+                }
+
+                proc_close($handle);
+
+                return $out === 'BBE_YES';
+            }
+        }
+
+        if (function_exists('exec')) {
+            $out = array();
+
+            try {
+                $code = @exec('echo BBE_YES', $out); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- this is the probe.
+            } catch (Throwable $e) {
+                return false;
+            }
+
+            return trim(implode('', $out)) === 'BBE_YES';
+        }
+
+        return false;
+    }
+
     private function remember_capability($key, $value) {
         $caps = get_option(self::CAPABILITIES, array());
         $caps = is_array($caps) ? $caps : array();
         $caps[$key] = (bool) $value;
+        $caps['probe'] = self::PROBE_VERSION;
 
         update_option(self::CAPABILITIES, $caps, false);
     }
@@ -867,6 +960,16 @@ class BBE_Ical_Sync {
     public function maybe_inline_pickup() {
         $mode = $this->transport();
 
+        // A site can carry a 'loopback' setting long after its server started
+        // blocking those requests - the host moved it, a firewall was added, a
+        // security plugin was installed. In that state every tick silently does
+        // nothing and dates only move when the owner presses Sync now. Detect it
+        // here and move the site to a transport that works.
+        if ($mode === 'loopback' && $this->loopback_is_dead()) {
+            $this->set_transport('inline');
+            $mode = 'inline';
+        }
+
         if ($mode !== 'inline' && $mode !== 'cli') {
             return;
         }
@@ -911,10 +1014,18 @@ class BBE_Ical_Sync {
             // is not the one doing the work and the next visitor sees fresh
             // dates. Both lines here are cheap: no network, no parsing, no
             // waiting.
-            $this->set_queue(array('running' => time(), 'handles' => array(), 'pending' => 0));
-            $this->start_cli_cron();
+            if ($this->start_cli_cron()) {
+                $this->set_queue(array('running' => time(), 'handles' => array(), 'pending' => 0));
 
-            return;
+                return;
+            }
+
+            // The process could not be started. Sitting in a mode that does
+            // nothing is the worst possible outcome, so fall back to doing the
+            // work after this page is sent. It is slower and later, but it is
+            // real.
+            $this->set_transport('inline');
+            $this->remember_capability('cli', false);
         }
 
         // Inline fallback for servers that cannot start a process: do the work
@@ -1124,6 +1235,34 @@ class BBE_Ical_Sync {
 
 
     /**
+     * Is the site set to send background requests, but no request has ever
+     * arrived?
+     *
+     * No network call: the proof is a timestamp. handle_worker() stamps
+     * BBE_LOOPBACK_OK whenever a real worker run happens. A loopback that works
+     * therefore always has a recent stamp, and a loopback that is blocked never
+     * gets one. If nothing has arrived for an hour while suites are due, the
+     * transport is a dead end and the caller should switch away from it.
+     *
+     * @return bool
+     */
+    private function loopback_is_dead() {
+        $last = intval(get_option(self::LOOPBACK_OK, 0));
+
+        if ($last && (time() - $last) < HOUR_IN_SECONDS) {
+            return false;
+        }
+
+        foreach ($this->suite_jobs() as $job) {
+            if (!empty($job['feeds']) && $job['due']) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Answer a loopback probe.
      *
      * Returns a fixed marker so the caller can tell "the request arrived" apart
@@ -1182,6 +1321,11 @@ class BBE_Ical_Sync {
         }
 
         set_transient($cool_key, 1, max(MINUTE_IN_SECONDS, (int) ($this->refresh_seconds() / 2)));
+
+        // Proof of life for the loopback transport: a request really did reach
+        // this site and is about to do work. maybe_inline_pickup() reads this to
+        // tell a working loopback from one the server is quietly blocking.
+        update_option(self::LOOPBACK_OK, time(), false);
 
         // Keep working even if the caller disconnects, and keep the response
         // away from the guest entirely.
