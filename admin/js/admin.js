@@ -242,6 +242,37 @@
             });
     });
 
+    $('#bbe-test-sync').on('click', function () {
+        var $btn = $(this);
+        var $out = $('#bbe-sync-test');
+
+        busy($btn, t('testing', 'Testing…'));
+        $out.prop('hidden', false).removeClass('is-ok is-bad').text('');
+
+        post('bbe_test_sync', {}).done(function (res) {
+            var data = (res && res.data) || {};
+            var loop = data.loopback || {};
+            var ok = !!loop.ok;
+
+            $out.addClass(ok ? 'is-ok' : 'is-bad');
+
+            var lines = [];
+            if (data.message) {
+                lines.push(data.message + (data.fix ? ' ' + data.fix : ''));
+            }
+            if (loop.message) {
+                lines.push(loop.message);
+            }
+
+            $out.text(lines.join(' '));
+        }).fail(function (xhr) {
+            var message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
+            $out.addClass('is-bad').text(message || t('error', 'Something went wrong.'));
+        }).always(function () {
+            unbusy($btn);
+        });
+    });
+
     $('#bbe-sync-all').on('click', function () {
         var $btn = $(this);
         var $cards = $('.bbe-feed-card');

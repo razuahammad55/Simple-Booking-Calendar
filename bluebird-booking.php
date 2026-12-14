@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations for Bluebird Estate with two-way Airbnb and VRBO calendar sync.
- * Version: 1.3.0
+ * Version: 1.3.1
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Core constants.
-define('BBE_VERSION', '1.3.0');
+define('BBE_VERSION', '1.3.1');
 define('BBE_DB_VERSION', '1.1.0');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
@@ -208,6 +208,7 @@ final class Bluebird_Booking {
         add_action('wp_ajax_bbe_delete_booking', array($this->admin, 'ajax_delete_booking'));
         add_action('wp_ajax_bbe_get_booking_details', array($this->admin, 'ajax_get_booking_details'));
         add_action('wp_ajax_bbe_sync_now', array($this->admin, 'ajax_sync_now'));
+        add_action('wp_ajax_bbe_test_sync', array($this->admin, 'ajax_test_sync'));
         add_action('wp_ajax_bbe_purge_imported', array($this->admin, 'ajax_purge_imported'));
         add_action('wp_ajax_bbe_regenerate_token', array($this->admin, 'ajax_regenerate_token'));
         add_action('wp_ajax_bbe_create_booking', array($this->admin, 'ajax_create_booking'));

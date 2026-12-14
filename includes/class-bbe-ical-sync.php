@@ -79,6 +79,10 @@ class BBE_Ical_Sync {
         // The per-suite worker the cron tick calls.
         add_action('wp_ajax_bbe_ical_run_suite', array($this, 'handle_worker'));
         add_action('wp_ajax_nopriv_bbe_ical_run_suite', array($this, 'handle_worker'));
+
+        // Answers a loopback probe without touching any calendar.
+        add_action('wp_ajax_bbe_ical_ping', array($this, 'handle_ping'));
+        add_action('wp_ajax_nopriv_bbe_ical_ping', array($this, 'handle_ping'));
     }
 
     /**
@@ -188,6 +192,167 @@ class BBE_Ical_Sync {
         );
     }
 
+
+    /**
+     * Explain, in plain terms, why automatic sync is or is not running.
+     *
+     * Every condition that silently disables it is reported with the fix, so a
+     * site owner is never left watching a timer that never fires.
+     *
+     * @return array {
+     *     @type string $state   One of ok, disabled, wp_cron_off, no_suites, no_feeds, missing.
+     *     @type string $message Human readable explanation.
+     *     @type string $fix     What to do about it, empty when nothing is wrong.
+     * }
+     */
+    public function diagnose() {
+        $settings = get_option('bbe_settings', array());
+
+        if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON) {
+            return array(
+                'state'   => 'wp_cron_off',
+                'message' => __('Automatic refresh is switched off at the server level.', 'bluebird-booking'),
+                'fix'     => __('A server cron job calling wp-cron.php is required on this host.', 'bluebird-booking'),
+            );
+        }
+
+        if (isset($settings['ical_sync_enabled']) && !$settings['ical_sync_enabled']) {
+            return array(
+                'state'   => 'disabled',
+                'message' => __('Automatic refresh is turned off in these settings.', 'bluebird-booking'),
+                'fix'     => __('Tick “Refresh imported calendars automatically” above.', 'bluebird-booking'),
+            );
+        }
+
+        if (!$this->has_active_feeds()) {
+            return array(
+                'state'   => 'no_feeds',
+                'message' => __('No suite has an active calendar connection.', 'bluebird-booking'),
+                'fix'     => __('Paste an iCal link on a suite and tick “Active”.', 'bluebird-booking'),
+            );
+        }
+
+        if (!wp_next_scheduled(self::CRON_HOOK)) {
+            return array(
+                'state'   => 'missing',
+                'message' => __('The scheduled task is missing on this site.', 'bluebird-booking'),
+                'fix'     => __('Open this page again in a minute; the plugin recreates it automatically.', 'bluebird-booking'),
+            );
+        }
+
+        $due = 0;
+
+        foreach ($this->suite_jobs() as $job) {
+            if (!empty($job['feeds']) && $job['due']) {
+                $due++;
+            }
+        }
+
+        if ($due === 0) {
+            return array(
+                'state'   => 'ok',
+                'message' => __('Everything is up to date.', 'bluebird-booking'),
+                'fix'     => '',
+            );
+        }
+
+        return array(
+            'state'   => 'ok',
+            'message' => sprintf(
+                /* translators: %d: number of suites */
+                _n('%d suite is due for its next refresh.', '%d suites are due for their next refresh.', $due, 'bluebird-booking'),
+                $due
+            ),
+            'fix'     => '',
+        );
+    }
+
+    /**
+     * Does any suite have at least one usable feed?
+     *
+     * @return bool
+     */
+    public function has_active_feeds() {
+        foreach ($this->suite_jobs() as $job) {
+            if (!empty($job['feeds'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Send one request to our own worker endpoint right now and report whether
+     * it arrived.
+     *
+     * This is the single thing that cannot be inferred from saved state: if the
+     * loopback is blocked by the server, automatic sync can never work even
+     * though every setting looks correct. The answer turns "it just doesn't
+     * work" into a specific, actionable fault.
+     *
+     * @return array { @type bool $ok @type int $code @type string $message }
+     */
+    public function test_loopback() {
+        $property_id = 0;
+
+        foreach ($this->suite_jobs() as $job) {
+            if (!empty($job['feeds'])) {
+                $property_id = intval($job['property_id']);
+                break;
+            }
+        }
+
+        if (!$property_id) {
+            return array('ok' => false, 'code' => 0, 'message' => __('Add a suite with an active calendar first.', 'bluebird-booking'));
+        }
+
+        $token = $this->worker_token($property_id);
+        $url   = add_query_arg('bbe_worker', 1, admin_url('admin-ajax.php'));
+
+        // Deliberately blocking: we want the status code back. The worker itself
+        // does no work when it is only asked to report, so this is cheap.
+        $response = wp_remote_post($url, array(
+            'timeout'   => 15,
+            'blocking'  => true,
+            'redirection' => 0,
+            'body'      => array(
+                'action'   => 'bbe_ical_ping',
+                'property' => $property_id,
+                'token'    => $token,
+            ),
+        ));
+
+        if (is_wp_error($response)) {
+            return array(
+                'ok'      => false,
+                'code'    => 0,
+                'message' => sprintf(
+                    /* translators: %s: error message */
+                    __('The site could not reach itself: %s', 'bluebird-booking'),
+                    $response->get_error_message()
+                ),
+            );
+        }
+
+        $code = intval(wp_remote_retrieve_response_code($response));
+        $body = trim(wp_remote_retrieve_body($response));
+
+        if ($code === 200 && $body === 'BBE_OK') {
+            return array('ok' => true, 'code' => 200, 'message' => __('Background requests are working.', 'bluebird-booking'));
+        }
+
+        return array(
+            'ok'      => false,
+            'code'    => $code,
+            'message' => sprintf(
+                /* translators: %d: HTTP status code */
+                __('The site answered with code %d instead of accepting the request. A security plugin or server rule is likely blocking loopback requests.', 'bluebird-booking'),
+                $code
+            ),
+        );
+    }
+
     /**
      * Sync every enabled feed on every suite.
      *
@@ -205,6 +370,13 @@ class BBE_Ical_Sync {
             // stacking a second wave of downloads on top of it.
             $this->schedule_next_sweep();
             return array('feeds' => 0, 'imported' => 0, 'removed' => 0, 'errors' => 0, 'skipped' => 0, 'dispatched' => 0, 'busy' => true);
+        }
+
+        // Anything still listed as in flight here is stale: either the worker
+        // never arrived or the host killed it without running shutdown code.
+        // Drop it so the suites can be claimed again.
+        if (!empty($queue['handles']) || !empty($queue['running'])) {
+            $this->set_queue(array('running' => 0, 'handles' => array(), 'pending' => $queue['pending']));
         }
 
         $handles  = array();
@@ -338,20 +510,29 @@ class BBE_Ical_Sync {
     private function spawn($property_id) {
         $token = $this->worker_token($property_id);
 
-        wp_remote_post(
-            admin_url('admin-ajax.php'),
-            array(
-                'timeout'     => 0.01,
-                'blocking'    => false,
-                'sslverify'   => false,
-                'redirection' => 0,
-                'body'        => array(
-                    'action'      => 'bbe_ical_run_suite',
-                    'property'    => intval($property_id),
-                    'token'       => $token,
-                ),
-            )
+        /**
+         * Let a site tune the loopback before it is sent.
+         *
+         * The one that matters here is sslverify: a site that terminates HTTPS
+         * locally (a reverse proxy, a self-signed certificate behind Cloudflare
+         * or a local dev host) can fail to verify its own address, and a
+         * loopback that fails to verify never reaches the worker.
+         */
+        $args = apply_filters('bbe_ical_loopback_args', array(
+            'timeout'     => 5,
+            'blocking'    => false,
+            'redirection' => 0,
+        ), $property_id);
+
+        $args['body'] = array(
+            'action'   => 'bbe_ical_run_suite',
+            'property' => intval($property_id),
+            'token'    => $token,
         );
+
+        $url = add_query_arg('bbe_worker', 1, admin_url('admin-ajax.php'));
+
+        wp_remote_post($url, $args);
     }
 
     /**
@@ -367,6 +548,34 @@ class BBE_Ical_Sync {
         $bucket = (string) floor(time() / HOUR_IN_SECONDS);
 
         return wp_hash('bbe_ical|' . intval($property_id) . '|' . $bucket);
+    }
+
+
+    /**
+     * Answer a loopback probe.
+     *
+     * Returns a fixed marker so the caller can tell "the request arrived" apart
+     * from "some other page answered". It deliberately does no syncing: a probe
+     * must be free, or the test itself becomes the load.
+     */
+    public function handle_ping() {
+        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
+        $token       = isset($_POST['token']) ? sanitize_text_field(wp_unslash($_POST['token'])) : '';
+
+        $bucket = (string) floor(time() / HOUR_IN_SECONDS);
+        $valid  = wp_hash('bbe_ical|' . $property_id . '|' . $bucket);
+        $prev   = wp_hash('bbe_ical|' . $property_id . '|' . (string) (intval($bucket) - 1));
+
+        if (!$token || !$property_id || (!hash_equals($valid, $token) && !hash_equals($prev, $token))) {
+            status_header(403);
+            wp_die('', '', array('response' => 403));
+        }
+
+        nocache_headers();
+        status_header(200);
+        echo 'BBE_OK';
+
+        wp_die('', '', array('response' => 200));
     }
 
     /**
@@ -412,7 +621,15 @@ class BBE_Ical_Sync {
 
         nocache_headers();
 
-        $this->sync_suite($property_id);
+        // Whatever happens - a fatal in the parser, a host killing the process
+        // mid-feed - the suite must leave the in-flight list. Otherwise it stays
+        // "running" for the whole TTL and no later tick will pick it up, which
+        // looks exactly like automatic sync being dead.
+        try {
+            $this->sync_suite($property_id);
+        } finally {
+            $this->release_handle($property_id);
+        }
 
         wp_die('', '', array('response' => 200));
     }

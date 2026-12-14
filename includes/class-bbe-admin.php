@@ -363,6 +363,23 @@ class BBE_Admin {
     /**
      * AJAX: manual sync.
      */
+    /**
+     * AJAX: check whether background sync can actually run here.
+     */
+    public function ajax_test_sync() {
+        $this->ajax_guard();
+
+        $diagnosis = $this->plugin->ical_sync->diagnose();
+        $loopback  = $this->plugin->ical_sync->test_loopback();
+
+        wp_send_json_success(array(
+            'state'    => $diagnosis['state'],
+            'message'  => $diagnosis['message'],
+            'fix'      => $diagnosis['fix'],
+            'loopback' => $loopback,
+        ));
+    }
+
     public function ajax_sync_now() {
         $this->ajax_guard();
 
