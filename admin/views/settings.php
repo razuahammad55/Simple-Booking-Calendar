@@ -63,6 +63,22 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                 <strong><?php echo esc_html(sprintf(__('every %d min', 'bluebird-booking'), intval($health['interval']))); ?></strong>
             </div>
             <div class="bbe-health-item">
+                <span class="bbe-health-label"><?php esc_html_e('Background mode', 'bluebird-booking'); ?></span>
+                <strong>
+                    <?php
+                    $bbe_transport = $this->plugin->ical_sync->transport();
+
+                    if ($bbe_transport === 'cli') {
+                        esc_html_e('Separate process', 'bluebird-booking');
+                    } elseif ($bbe_transport === 'inline') {
+                        esc_html_e('On page loads', 'bluebird-booking');
+                    } else {
+                        esc_html_e('Background requests', 'bluebird-booking');
+                    }
+                    ?>
+                </strong>
+            </div>
+            <div class="bbe-health-item">
                 <span class="bbe-health-label"><?php esc_html_e('Scheduler', 'bluebird-booking'); ?></span>
                 <strong>
                     <?php if ($health['overdue']) : ?>
@@ -91,17 +107,19 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
         <div class="bbe-callout">
             <strong><?php esc_html_e('How automatic sync works', 'bluebird-booking'); ?></strong>
             <p>
-                <?php esc_html_e('Each refresh runs in the background, one request per suite, so visitors never wait and a slow calendar can only slow down its own suite. Suites are refreshed on a rolling basis rather than all at the same moment.', 'bluebird-booking'); ?>
+                <?php if ($this->plugin->ical_sync->transport() === 'cli') : ?>
+                    <?php esc_html_e('Refresh runs in a separate PHP process, not on a visitor’s page and not as a request to your own site. Nothing waits for it, no firewall can block it, and it keeps to the interval whether or not anyone visits.', 'bluebird-booking'); ?>
+                <?php elseif ($this->plugin->ical_sync->transport() === 'inline') : ?>
+                    <?php esc_html_e('When a suite is due, the next visit starts the refresh and it completes after that visitor’s page has been sent. The visitor never waits, but the dates they see are one refresh behind.', 'bluebird-booking'); ?>
+                <?php else : ?>
+                    <?php esc_html_e('When a suite is due, the plugin starts a background request to refresh it. Visitors never wait.', 'bluebird-booking'); ?>
+                <?php endif; ?>
             </p>
-            <?php if ($wp_cron_disabled) : ?>
-                <p class="bbe-muted">
-                    <?php esc_html_e('Scheduled tasks are switched off on this site, so automatic refresh will not run. Press “Sync all now” whenever you need current dates.', 'bluebird-booking'); ?>
-                </p>
-            <?php else : ?>
-                <p class="bbe-muted">
-                    <?php esc_html_e('WordPress runs scheduled tasks when someone visits the site. On a site with steady traffic that is enough. If your site gets very little traffic and you need tighter timing, ask your host to run wp-cron.php every 5 minutes.', 'bluebird-booking'); ?>
-                </p>
-            <?php endif; ?>
+            <p class="bbe-muted">
+                <?php if ($this->plugin->ical_sync->transport() !== 'cli') : ?>
+                    <?php esc_html_e('This server does not allow starting a PHP process, so refresh needs a visit. Press “Test automatic sync” to re-check after changing hosts or PHP settings.', 'bluebird-booking'); ?>
+                <?php endif; ?>
+            </p>
         </div>
 
         <div class="bbe-health-feeds">

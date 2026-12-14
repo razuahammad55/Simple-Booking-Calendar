@@ -25,6 +25,14 @@ class BBE_Activator {
             BBE_Ical_Sync::schedule_events();
         }
 
+        // Probe once, at activation, for a way to run work in a separate PHP
+        // process. Never probed on a page load.
+        $plugin = Bluebird_Booking::get_instance();
+
+        if ($plugin && $plugin->ical_sync) {
+            $plugin->ical_sync->auto_transport(true);
+        }
+
         flush_rewrite_rules();
     }
 

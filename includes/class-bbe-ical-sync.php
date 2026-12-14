@@ -46,6 +46,36 @@ class BBE_Ical_Sync {
     const NEXT_SWEEP = 'bbe_ical_next_sweep';
 
     /**
+     * How the work is started:
+     *
+     * - 'inline'  after a page has been sent, from visitor traffic. The default
+     *             because it needs no cron, no server access and no firewall
+     *             exception.
+     * - 'loopback' a request to our own admin-ajax endpoint.
+     * - 'cli'     a separate PHP process running wp-cron.php.
+     *
+     * 'inline' is correct but means availability can be one refresh stale for
+     * the visitor who triggered it. 'cli' removes that: the work runs from a
+     * process that is not serving anyone.
+     */
+    const TRANSPORT = 'bbe_ical_transport';
+
+    /** Option recording which background methods this server supports. */
+    const CAPABILITIES = 'bbe_ical_caps';
+
+    /** How long a site waits between two inline pick-ups. */
+    const PICKUP_GAP = 30;
+
+    /**
+     * Total seconds the deferred work may take after a page has been sent.
+     *
+     * Keeps a slow or hanging remote calendar from occupying a PHP worker long
+     * enough to matter. Work that does not fit stays due for the next visit,
+     * which costs nothing.
+     */
+    const INLINE_BUDGET = 20;
+
+    /**
      * Suites claimed per tick.
      *
      * Not all of them at once: firing 25 simultaneous requests on a small
@@ -67,6 +97,10 @@ class BBE_Ical_Sync {
 
         // Reschedule when the interval setting changes.
         add_action('update_option_bbe_settings', array($this, 'maybe_reschedule'), 10, 2);
+
+        // Inline transport: start work after the page has been sent, for sites
+        // where a loopback request is blocked.
+        add_action('init', array($this, 'maybe_inline_pickup'), 99);
 
         // Self-heal the schedule. It used to be created only on activation, so
         // any site that updated the plugin in place never got a timer at all -
@@ -120,6 +154,13 @@ class BBE_Ical_Sync {
         if (!wp_next_scheduled(self::CRON_HOOK)) {
             // Stagger the first run by a minute so activation stays fast.
             wp_schedule_event(time() + MINUTE_IN_SECONDS, 'bbe_ical_interval', self::CRON_HOOK);
+        }
+
+        // Pick the best transport this server supports, once.
+        $sync = Bluebird_Booking::get_instance()->ical_sync;
+
+        if ($sync) {
+            $sync->auto_transport();
         }
     }
 
@@ -188,6 +229,8 @@ class BBE_Ical_Sync {
             'overdue'      => $overdue,
             'interval'     => $interval,
             'suites'       => $suites,
+            'transport'    => $this->transport(),
+            'last_inline'  => intval(get_option('bbe_ical_last_inline', 0)),
             'wp_cron_off'  => defined('DISABLE_WP_CRON') && DISABLE_WP_CRON,
         );
     }
@@ -253,6 +296,31 @@ class BBE_Ical_Sync {
                 'state'   => 'ok',
                 'message' => __('Everything is up to date.', 'bluebird-booking'),
                 'fix'     => '',
+            );
+        }
+
+        if ($this->transport() === 'inline') {
+            $last = intval(get_option('bbe_ical_last_inline', 0));
+            $wait = $last ? (time() - $last) : 0;
+
+            // Be explicit about the dependency rather than saying "will refresh"
+            // and leaving the owner to wonder why nothing happened overnight.
+            return array(
+                'state'   => 'ok',
+                'message' => trim(sprintf(
+                    /* translators: 1: number of suites, 2: extra sentence about the last run */
+                    _n(
+                        '%1$d suite is waiting to refresh. It will run after the next visit to the site. %2$s',
+                        '%1$d suites are waiting to refresh. They will run after the next visit to the site. %2$s',
+                        $due,
+                        'bluebird-booking'
+                    ),
+                    $due,
+                    $last ? sprintf(__('Last refresh ran %s ago.', 'bluebird-booking'), human_time_diff($last, time())) : ''
+                )),
+                'fix'     => $wait > 3600
+                    ? __('Nothing has run for over an hour, so the site has had no visitors. Whitelisting the background request, or adding a server cron job, removes that dependency.', 'bluebird-booking')
+                    : '',
             );
         }
 
@@ -339,15 +407,43 @@ class BBE_Ical_Sync {
         $body = trim(wp_remote_retrieve_body($response));
 
         if ($code === 200 && $body === 'BBE_OK') {
-            return array('ok' => true, 'code' => 200, 'message' => __('Background requests are working.', 'bluebird-booking'));
+            return array(
+                'ok'      => true,
+                'code'    => 200,
+                'message' => __('Background requests are working.', 'bluebird-booking'),
+            );
+        }
+
+        // A 403 from our own handler means the token was rejected, which is a
+        // bug here. A 403 with no marker means something in front of WordPress
+        // answered - a security plugin, a WAF or a server rule. Telling those
+        // apart is the difference between "fix the plugin" and "switch
+        // transport", so check for our own marker explicitly.
+        if ($code === 403) {
+            return array(
+                'ok'      => false,
+                'code'    => 403,
+                'blocked' => true,
+                'message' => __('The site refused the background request before WordPress handled it. A security plugin, firewall or server rule is blocking background requests.', 'bluebird-booking'),
+            );
+        }
+
+        if ($code === 401) {
+            return array(
+                'ok'      => false,
+                'code'    => 401,
+                'blocked' => true,
+                'message' => __('The site asks for a login before answering background requests. Password protection is blocking them.', 'bluebird-booking'),
+            );
         }
 
         return array(
             'ok'      => false,
             'code'    => $code,
+            'blocked' => false,
             'message' => sprintf(
                 /* translators: %d: HTTP status code */
-                __('The site answered with code %d instead of accepting the request. A security plugin or server rule is likely blocking loopback requests.', 'bluebird-booking'),
+                __('The site answered with code %d instead of accepting the request.', 'bluebird-booking'),
                 $code
             ),
         );
@@ -359,10 +455,123 @@ class BBE_Ical_Sync {
      * @return array Summary.
      */
     public function run_all() {
-        // This is a dispatcher, not a downloader. It claims a slice of suites
-        // that are due and starts each one in its own background request, then
-        // returns. Nothing here waits on Airbnb, so the tick finishes in
-        // milliseconds no matter how many suites exist.
+        // Two very different jobs live behind this hook.
+        //
+        // In 'cli' mode this runs inside the wp-cron.php child process, which is
+        // serving nobody, so it does the work right here: no HTTP to the site, so
+        // no firewall, and no visitor is ever the one waiting.
+        //
+        // In 'loopback' mode this is a dispatcher that hands each suite to a
+        // background request, because the caller is somebody's page load.
+        $mode = $this->transport();
+
+        if ($mode === 'inline') {
+            // Visitor traffic owns the work in this mode; the tick stands down so
+            // the two mechanisms never race for the same suites.
+            return array('feeds' => 0, 'imported' => 0, 'removed' => 0, 'errors' => 0, 'skipped' => 0, 'dispatched' => 0, 'busy' => false);
+        }
+
+        if ($mode === 'cli') {
+            return $this->run_due_here();
+        }
+
+        return $this->dispatch_due();
+    }
+
+    /**
+     * Sync everything that is due in the current process.
+     *
+     * Only safe where the caller is not serving a visitor - a wp-cron.php child -
+     * which is why it is guarded by the transport rather than called directly.
+     *
+     * @return array Summary.
+     */
+    private function run_due_here() {
+        $summary = array('feeds' => 0, 'imported' => 0, 'removed' => 0, 'errors' => 0, 'skipped' => 0, 'dispatched' => 0, 'busy' => false);
+
+        // One run at a time, whoever started it.
+        $lock = self::LOCK;
+        if (!add_option($lock, time(), '', false)) {
+            $held = intval(get_option($lock, 0));
+
+            if ($held && (time() - $held) < self::HANDLE_TTL) {
+                return $summary;
+            }
+
+            // A holder that never released: take it over.
+            update_option($lock, time(), false);
+        }
+
+        if (!empty($this->plugin->settings)) {
+            $settings = get_option('bbe_settings', array());
+
+            if (isset($settings['ical_sync_enabled']) && !$settings['ical_sync_enabled']) {
+                delete_option($lock);
+
+                return $summary;
+            }
+        }
+
+        $jobs  = $this->suite_jobs();
+        $limit = count($jobs) <= self::BATCH ? count($jobs) : self::BATCH;
+        $done  = 0;
+
+        try {
+            foreach ($jobs as $job) {
+                if ($done >= $limit) {
+                    break;
+                }
+
+                if (empty($job['feeds']) || !$job['due']) {
+                    continue;
+                }
+
+                $property = $this->plugin->properties->get($job['property_id']);
+
+                if (!$property) {
+                    continue;
+                }
+
+                $feeds = $this->plugin->cpt->get_feeds($property->post_id);
+
+                foreach ($feeds as $feed) {
+                    if (empty($feed['enabled']) || empty($feed['url'])) {
+                        continue;
+                    }
+
+                    $summary['feeds']++;
+
+                    $result = $this->sync_feed($property, $feed);
+
+                    if (is_wp_error($result)) {
+                        $summary['errors']++;
+                    } else {
+                        $summary['imported'] += $result['imported'];
+                        $summary['removed']  += $result['removed'];
+                        $summary['skipped']  += $result['skipped'];
+                    }
+                }
+
+                $done++;
+                $summary['dispatched']++;
+            }
+        } finally {
+            delete_option($lock);
+        }
+
+        update_option('bbe_ical_last_run', current_time('mysql'), false);
+
+        return $summary;
+    }
+
+    /**
+     * Hand each due suite to its own background request.
+     *
+     * Used when the caller is a page load, so nothing may wait here.
+     *
+     * @return array Summary.
+     */
+    private function dispatch_due() {
         $queue = $this->get_queue();
 
         if (!empty($queue['running']) && (time() - intval($queue['running'])) < self::HANDLE_TTL) {
@@ -379,11 +588,11 @@ class BBE_Ical_Sync {
             $this->set_queue(array('running' => 0, 'handles' => array(), 'pending' => $queue['pending']));
         }
 
-        $handles  = array();
-        $started  = 0;
-        $now      = time();
-        $jobs     = $this->suite_jobs();
-        $due      = array();
+        $handles = array();
+        $started = 0;
+        $now     = time();
+        $jobs    = $this->suite_jobs();
+        $due     = array();
 
         foreach ($jobs as $job) {
             if (!empty($job['feeds']) && $job['due']) {
@@ -391,8 +600,6 @@ class BBE_Ical_Sync {
             }
         }
 
-        // A small site can afford to refresh everything in one tick, which is
-        // what makes a 5-minute window meaningful: 5 suites means 5 requests.
         $limit = count($jobs) <= self::BATCH ? count($jobs) : self::BATCH;
 
         foreach ($due as $job) {
@@ -411,9 +618,6 @@ class BBE_Ical_Sync {
         $this->set_queue(array(
             'running' => $started > 0 ? $now : 0,
             'handles' => $handles,
-            // Suites that were due but did not fit in this tick. The next tick
-            // picks them up straight away instead of leaving them a whole
-            // refresh window behind.
             'pending' => count($due) - $started,
         ));
 
@@ -437,6 +641,374 @@ class BBE_Ical_Sync {
             'pending'    => count($due) - $started,
             'busy'       => false,
         );
+    }
+
+
+
+    /* ---------------------------------------------------------- cli transport */
+
+    /**
+     * Start wp-cron.php as a separate PHP process.
+     *
+     * This is the important one. wp-cron.php is a file that already exists in
+     * WordPress, and running it starts a brand-new PHP process. That process is
+     * not serving anybody, so:
+     *
+     *  - no visitor waits, and no page load carries the work;
+     *  - nothing goes over HTTP to this site, so a security plugin or firewall
+     *    cannot block it;
+     *  - it does not need a server cron entry, root access or a hosting ticket.
+     *
+     * The work itself happens inside that process, which is what makes it a
+     * genuine background job rather than a trick.
+     *
+     * @return bool True when a process was started.
+     */
+    public function start_cli_cron() {
+        if (!function_exists('proc_open') && !function_exists('exec')) {
+            return false;
+        }
+
+        $php = $this->php_binary();
+        $cron = ABSPATH . 'wp-cron.php';
+
+        if (!$php || !file_exists($cron)) {
+            return false;
+        }
+
+        // The constants wp-cron.php needs before it loads WordPress.
+        $env = array(
+            'DOING_WP_CRON' => 'true',
+            'PHP_SELF'      => '/wp-cron.php',
+            'SCRIPT_NAME'   => '/wp-cron.php',
+            'SCRIPT_FILENAME' => $cron,
+            'REQUEST_URI'   => '/wp-cron.php',
+            'REQUEST_METHOD' => 'GET',
+            'QUERY_STRING'  => '',
+            'HTTP_HOST'     => wp_parse_url(home_url(), PHP_URL_HOST),
+            'SERVER_NAME'   => wp_parse_url(home_url(), PHP_URL_HOST),
+            'SERVER_PORT'   => '443',
+            'HTTPS'         => 'on',
+        );
+
+        // -d disables the execution timeout for this child only, so a slow remote
+        // calendar cannot kill it, and it never affects the web process.
+        $cmd = escapeshellarg($php) . ' -d max_execution_time=0 -d display_errors=0 '
+             . escapeshellarg($cron);
+
+        if (function_exists('proc_open')) {
+            $spec = array(
+                0 => array('pipe', 'r'),
+                1 => array('file', '/dev/null', 'a'),
+                2 => array('file', '/dev/null', 'a'),
+            );
+
+            $descriptors = @proc_open($cmd, $spec, $pipes, ABSPATH, $env); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- availability probe.
+
+            if (is_resource($descriptors)) {
+                if (isset($pipes[0]) && is_resource($pipes[0])) {
+                    fclose($pipes[0]);
+                }
+
+                // Deliberately not waited on: the child runs on its own.
+                proc_close($descriptors);
+
+                return true;
+            }
+        }
+
+        if (function_exists('exec')) {
+            @exec($cmd . ' > /dev/null 2>&1 &'); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.PHP.DiscouragedPHPFunctions -- fire and forget by design.
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Path to the PHP binary, or '' when it cannot be determined.
+     *
+     * The CLI binary usually differs from the web one, so try the constants a
+     * host exposes before falling back to PATH.
+     *
+     * @return string
+     */
+    private function php_binary() {
+        foreach (array('PHP_BINARY', 'PHP_BINDIR') as $const) {
+            if (!defined($const)) {
+                continue;
+            }
+
+            $value = constant($const);
+
+            if ($const === 'PHP_BINDIR') {
+                $value = rtrim($value, '/') . '/php';
+            }
+
+            if ($value && @is_executable($value)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                return $value;
+            }
+        }
+
+        // PHP_BINARY is the web SAPI here (php-fpm), so look for the CLI one.
+        foreach (array('/usr/local/bin/php', '/usr/bin/php', '/opt/php/bin/php') as $candidate) {
+            if (@is_executable($candidate)) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+                return $candidate;
+            }
+        }
+
+        return '';
+    }
+
+    /**
+     * Can this server start a PHP process?
+     *
+     * @return bool
+     */
+    public function can_cli() {
+        $caps = get_option(self::CAPABILITIES, array());
+
+        if (isset($caps['cli'])) {
+            return (bool) $caps['cli'];
+        }
+
+        $ok = (function_exists('proc_open') || function_exists('exec')) && $this->php_binary() !== '';
+
+        $this->remember_capability('cli', $ok);
+
+        return $ok;
+    }
+
+    private function remember_capability($key, $value) {
+        $caps = get_option(self::CAPABILITIES, array());
+        $caps = is_array($caps) ? $caps : array();
+        $caps[$key] = (bool) $value;
+
+        update_option(self::CAPABILITIES, $caps, false);
+    }
+
+    /**
+     * Auto-select the best transport this server supports.
+     *
+     * Called once on activation and again from the test button, never on a
+     * normal page load.
+     *
+     * @param bool $force Re-probe even if a choice was already saved.
+     * @return string The chosen transport.
+     */
+    public function auto_transport($force = false) {
+        $saved = get_option(self::TRANSPORT, '');
+
+        if ($saved && !$force) {
+            return $this->transport();
+        }
+
+        // A server that can run its own PHP process gets true background work.
+        if ($this->can_cli()) {
+            $this->set_transport('cli');
+
+            return 'cli';
+        }
+
+        $this->set_transport('inline');
+
+        return 'inline';
+    }
+
+    /* ------------------------------------------------------- inline transport */
+
+    /**
+     * Which transport is in use.
+     *
+     * @return string loopback|inline
+     */
+    public function transport() {
+        $mode = get_option(self::TRANSPORT, '');
+
+        // Visitor-triggered is the default: it needs no cron, no server access
+        // and no firewall exception, and it works on every host. A site can
+        // switch to loopback (or let the test button choose it) if its server
+        // allows background requests.
+        if ($mode === 'loopback') {
+            return 'loopback';
+        }
+
+        if ($mode === 'cli') {
+            return 'cli';
+        }
+
+        return 'inline';
+    }
+
+    /**
+     * Switch transport. Called by the automatic fallback and by the test.
+     *
+     * @param string $mode loopback|inline
+     */
+    public function set_transport($mode) {
+        $allowed = array('inline', 'loopback', 'cli');
+        $mode    = in_array($mode, $allowed, true) ? $mode : 'inline';
+
+        update_option(self::TRANSPORT, $mode, false);
+    }
+
+    /**
+     * Start work after the page has already been sent.
+     *
+     * Runs on init but exits almost immediately in the normal case: one option
+     * read, one transient read. When it does run, the HTML has already gone out
+     * (WP flushes it before shutdown) so the visitor is not waiting on it.
+     *
+     * This exists because many security plugins block loopback requests. It uses
+     * the same suite_jobs()/sync_suite() code as the loopback worker, so there is
+     * only one sync path to reason about - just a different way of reaching it.
+     */
+    public function maybe_inline_pickup() {
+        $mode = $this->transport();
+
+        if ($mode !== 'inline' && $mode !== 'cli') {
+            return;
+        }
+
+        // Never inside ajax, cron or the REST API: those have their own request
+        // lifecycle, and the cron process is already the background worker.
+        if (wp_doing_ajax() || wp_doing_cron() || (defined('REST_REQUEST') && REST_REQUEST)) {
+            return;
+        }
+
+        if (get_transient('bbe_ical_pickup')) {
+            return;
+        }
+
+        $queue = $this->get_queue();
+
+        if (!empty($queue['running']) && (time() - intval($queue['running'])) < self::HANDLE_TTL) {
+            return;
+        }
+
+        $jobs = $this->suite_jobs();
+        $due  = false;
+
+        foreach ($jobs as $job) {
+            if (!empty($job['feeds']) && $job['due']) {
+                $due = true;
+                break;
+            }
+        }
+
+        if (!$due) {
+            // Nothing to do: leave the window open so the next visit can act the
+            // moment a suite becomes due.
+            return;
+        }
+
+        set_transient('bbe_ical_pickup', 1, self::PICKUP_GAP);
+
+        if ($mode === 'cli') {
+            // Start the cron process and return immediately. The work happens in
+            // a separate process that is serving nobody, so this visitor's page
+            // is not the one doing the work and the next visitor sees fresh
+            // dates. Both lines here are cheap: no network, no parsing, no
+            // waiting.
+            $this->set_queue(array('running' => time(), 'handles' => array(), 'pending' => 0));
+            $this->start_cli_cron();
+
+            return;
+        }
+
+        // Inline fallback for servers that cannot start a process: do the work
+        // after this page has been sent.
+        $due_jobs = $this->due_jobs($jobs);
+        $batch    = count($jobs) <= self::BATCH ? $due_jobs : array($due_jobs[0]);
+        $ids      = array();
+
+        foreach ($batch as $job) {
+            $ids[] = intval($job['property_id']);
+        }
+
+        $deadline = time() + self::INLINE_BUDGET;
+
+        add_action('shutdown', function () use ($ids, $deadline) {
+            foreach ($ids as $id) {
+                $this->run_inline($id, $deadline);
+            }
+        }, 99);
+    }
+
+    /**
+     * The due jobs from a suite list.
+     *
+     * @param array $jobs
+     * @return array
+     */
+    private function due_jobs($jobs) {
+        $due = array();
+
+        foreach ($jobs as $job) {
+            if (!empty($job['feeds']) && $job['due']) {
+                $due[] = $job;
+            }
+        }
+
+        return $due;
+    }
+
+    /**
+     * Do one suite's sync after the response has been sent.
+     *
+     * @param int $property_id
+     */
+    private function run_inline($property_id, $deadline = 0) {
+        $this->detach_from_visitor();
+
+        // Never hold the worker for long. If the deadline has passed, the suite
+        // simply stays due and the next visit picks it up; a slow remote feed
+        // must never turn into a stalled PHP worker.
+        if ($deadline && time() >= $deadline) {
+            $this->release_handle($property_id);
+
+            return;
+        }
+
+        try {
+            $this->sync_suite($property_id);
+        } finally {
+            $this->release_handle($property_id);
+        }
+
+        update_option('bbe_ical_last_run', current_time('mysql'), false);
+        update_option('bbe_ical_last_inline', time(), false);
+    }
+
+    /**
+     * Give the visitor their page before any work starts.
+     *
+     * fastcgi_finish_request() is the clean way on PHP-FPM, but it does not
+     * exist on Apache mod_php or LiteSpeed. There the response is completed by
+     * flushing every output buffer, which is what lets the browser stop waiting
+     * while the request continues.
+     */
+    private function detach_from_visitor() {
+        ignore_user_abort(true);
+
+        if (function_exists('session_write_close')) {
+            session_write_close();
+        }
+
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+
+            return;
+        }
+
+        while (ob_get_level() > 0) {
+            @ob_end_flush(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- best effort.
+        }
+
+        if (function_exists('flush')) {
+            @flush(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- best effort.
+        }
     }
 
     /* ------------------------------------------------------------- dispatch */

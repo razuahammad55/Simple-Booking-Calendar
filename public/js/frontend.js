@@ -832,6 +832,13 @@
                     return;
                 }
 
+                // The guest has just been told the dates are gone. Their grid
+                // is from before the calendar was refreshed, so redraw it from
+                // the server instead of leaving them looking at dates that are
+                // already taken.
+                self.months = {};
+                self.loadMonth(true);
+
                 self.showResult('error', (res && res.data && res.data.message) ? res.data.message : text('error', 'Something went wrong.'), true);
             })
             .catch(function () {

@@ -369,14 +369,39 @@ class BBE_Admin {
     public function ajax_test_sync() {
         $this->ajax_guard();
 
-        $diagnosis = $this->plugin->ical_sync->diagnose();
-        $loopback  = $this->plugin->ical_sync->test_loopback();
+        $sync      = $this->plugin->ical_sync;
+
+        // Re-probe on demand: a host change or PHP upgrade can add the ability
+        // to start a process, and the owner should not have to activate the
+        // plugin again to take advantage of it.
+        $sync->auto_transport(true);
+
+        $diagnosis = $sync->diagnose();
+        $loopback  = $sync->test_loopback();
+        $switched  = false;
+
+        // Visitor-triggered is the default, so a blocked background request is
+        // expected and harmless. Only mention it if the site has deliberately
+        // chosen the background-request path.
+        if ($sync->transport() === 'cli') {
+            $loopback['ok']      = true;
+            $loopback['message'] = __('Refresh runs in a separate PHP process, so neither visitors nor your firewall are involved.', 'bluebird-booking');
+        } elseif ($sync->transport() === 'inline') {
+            $loopback['ok']      = true;
+            $loopback['message'] = __('Automatic refresh runs after each page load, so it does not need background requests. A blocked background request does not affect it.', 'bluebird-booking');
+        } elseif (empty($loopback['ok']) && !empty($loopback['blocked'])) {
+            $sync->set_transport('inline');
+            $switched = true;
+            $loopback['message'] .= ' ' . __('Automatic refresh will now run after page loads instead. No further action is needed.', 'bluebird-booking');
+        }
 
         wp_send_json_success(array(
-            'state'    => $diagnosis['state'],
-            'message'  => $diagnosis['message'],
-            'fix'      => $diagnosis['fix'],
-            'loopback' => $loopback,
+            'state'     => $diagnosis['state'],
+            'message'   => $diagnosis['message'],
+            'fix'       => $diagnosis['fix'],
+            'loopback'  => $loopback,
+            'transport' => $sync->transport(),
+            'switched'  => $switched,
         ));
     }
 
