@@ -571,6 +571,56 @@
     font-size: 14px;
 }
 
+.bbe-health-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* Result of "Test automatic sync" */
+.bbe-sync-test {
+    border-radius: 8px;
+    padding: 11px 14px;
+    margin-bottom: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    border: 1px solid var(--bbe-line);
+    background: var(--bbe-bg-soft);
+}
+
+.bbe-sync-test.is-ok {
+    background: #eef6ef;
+    border-color: #cfe3d2;
+    color: #2f5a36;
+}
+
+.bbe-sync-test.is-bad {
+    background: #fbf0ed;
+    border-color: #eed3cb;
+    color: #8a3a28;
+}
+
+/* Always-on state line under the health grid */
+.bbe-sync-state {
+    margin: 0 0 16px;
+    font-size: 13px;
+    color: var(--bbe-ink-soft);
+}
+
+.bbe-sync-state .bbe-muted {
+    display: block;
+    margin-top: 2px;
+    color: var(--bbe-ink-soft);
+    opacity: .85;
+}
+
+.bbe-sync-state-disabled,
+.bbe-sync-state-missing,
+.bbe-sync-state-wp_cron_off,
+.bbe-sync-state-no_feeds {
+    color: #8a3a28;
+}
+
 .bbe-callout {
     background: #f4f7f8;
     border: 1px solid #dde5e8;

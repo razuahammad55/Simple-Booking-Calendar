@@ -31,7 +31,10 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
     <div class="bbe-card bbe-health">
         <div class="bbe-health-head">
             <h2><?php esc_html_e('Calendar sync health', 'bluebird-booking'); ?></h2>
-            <button type="button" class="bbe-btn bbe-btn-ghost bbe-btn-sm" id="bbe-sync-all"><?php esc_html_e('Sync all now', 'bluebird-booking'); ?></button>
+            <div class="bbe-health-actions">
+                <button type="button" class="bbe-btn bbe-btn-ghost bbe-btn-sm" id="bbe-test-sync"><?php esc_html_e('Test automatic sync', 'bluebird-booking'); ?></button>
+                <button type="button" class="bbe-btn bbe-btn-ghost bbe-btn-sm" id="bbe-sync-all"><?php esc_html_e('Sync all now', 'bluebird-booking'); ?></button>
+            </div>
         </div>
 
         <div class="bbe-health-grid">
@@ -72,6 +75,18 @@ $wp_cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
                 </strong>
             </div>
         </div>
+
+        <div id="bbe-sync-test" class="bbe-sync-test" hidden></div>
+
+        <?php $diagnosis = $this->plugin->ical_sync->diagnose(); ?>
+        <?php if (!empty($diagnosis['message'])) : ?>
+            <p class="bbe-sync-state bbe-sync-state-<?php echo esc_attr($diagnosis['state']); ?>">
+                <?php echo esc_html($diagnosis['message']); ?>
+                <?php if (!empty($diagnosis['fix'])) : ?>
+                    <span class="bbe-muted"><?php echo esc_html($diagnosis['fix']); ?></span>
+                <?php endif; ?>
+            </p>
+        <?php endif; ?>
 
         <div class="bbe-callout">
             <strong><?php esc_html_e('How automatic sync works', 'bluebird-booking'); ?></strong>
