@@ -617,6 +617,7 @@
 .bbe-sync-state-disabled,
 .bbe-sync-state-missing,
 .bbe-sync-state-wp_cron_off,
+.bbe-sync-state-blocked,
 .bbe-sync-state-no_feeds {
     color: #8a3a28;
 }

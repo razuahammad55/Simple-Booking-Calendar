@@ -27,6 +27,11 @@ $options = array(
     'bbe_ical_last_success',
     'bbe_ical_queue',
     'bbe_ical_next_sweep',
+    'bbe_ical_transport',
+    'bbe_ical_caps',
+    'bbe_ical_last_inline',
+    'bbe_ical_loopback_ok',
+    'bbe_ical_sync_lock',
 );
 
 foreach ($options as $option) {
