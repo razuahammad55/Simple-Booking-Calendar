@@ -1,101 +1,32 @@
 <?php
-/**
- * Admin: blocked dates list.
- *
- * @var array $blocked_dates
- * @var array $props
- * @var array $settings
- *
- * @package Bluebird_Booking
- */
-
-if (!defined('ABSPATH')) {
-    exit;
+/** Admin view; rendered by BBE_Admin after capability checks. */
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
 }
-
-$date_format = !empty($settings['date_format']) ? $settings['date_format'] : 'F j, Y';
-$prop_names  = array();
-foreach ($props as $p) {
-    $prop_names[(int) $p->id] = $p->name;
-}
-
-$current = isset($_GET['property']) ? intval($_GET['property']) : 0;
 ?>
-<div class="wrap bbe-wrap">
-    <div class="bbe-page-head">
-        <div>
-            <h1><?php esc_html_e('Blocked Dates', 'bluebird-booking'); ?></h1>
-            <p class="bbe-sub"><?php esc_html_e('Manual blocks and dates imported from Airbnb / VRBO.', 'bluebird-booking'); ?></p>
-        </div>
-        <div class="bbe-head-actions">
-            <a href="<?php echo esc_url(admin_url('admin.php?page=bbe-calendar' . ($current ? '&property=' . $current : ''))); ?>" class="bbe-btn bbe-btn-primary"><?php esc_html_e('Block dates', 'bluebird-booking'); ?></a>
-        </div>
-    </div>
-
-    <?php if (count($props) > 1) : ?>
-        <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="bbe-filters bbe-filters-slim">
-            <input type="hidden" name="page" value="bbe-blocked">
-            <label class="bbe-field">
-                <span><?php esc_html_e('Suite', 'bluebird-booking'); ?></span>
-                <select name="property" onchange="this.form.submit()">
-                    <option value="0"><?php esc_html_e('All suites', 'bluebird-booking'); ?></option>
-                    <?php foreach ($props as $p) : ?>
-                        <option value="<?php echo esc_attr($p->id); ?>" <?php selected($current, $p->id); ?>><?php echo esc_html($p->name); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-        </form>
-    <?php endif; ?>
-
-    <div class="bbe-card">
-        <?php if (empty($blocked_dates)) : ?>
-            <div class="bbe-empty">
-                <span class="dashicons dashicons-lock"></span>
-                <h3><?php esc_html_e('Nothing blocked', 'bluebird-booking'); ?></h3>
-                <p><?php esc_html_e('Use the calendar to block dates for maintenance or owner stays.', 'bluebird-booking'); ?></p>
-            </div>
-        <?php else : ?>
-            <table class="bbe-table">
-                <thead>
-                    <tr>
-                        <th><?php esc_html_e('Suite', 'bluebird-booking'); ?></th>
-                        <th><?php esc_html_e('From', 'bluebird-booking'); ?></th>
-                        <th><?php esc_html_e('To', 'bluebird-booking'); ?></th>
-                        <th class="bbe-ta-c"><?php esc_html_e('Nights', 'bluebird-booking'); ?></th>
-                        <th><?php esc_html_e('Source', 'bluebird-booking'); ?></th>
-                        <th><?php esc_html_e('Reason', 'bluebird-booking'); ?></th>
-                        <th class="bbe-ta-r"><?php esc_html_e('', 'bluebird-booking'); ?></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($blocked_dates as $block) :
-                        $nights = (int) (new DateTime($block->start_date))->diff(new DateTime($block->end_date))->days;
-                        $is_imported = strpos($block->source, 'ical:') === 0;
-                        ?>
-                        <tr data-id="<?php echo esc_attr($block->id); ?>">
-                            <td><?php echo esc_html(isset($prop_names[(int) $block->property_id]) ? $prop_names[(int) $block->property_id] : '—'); ?></td>
-                            <td><?php echo esc_html(date_i18n($date_format, strtotime($block->start_date))); ?></td>
-                            <td><?php echo esc_html(date_i18n($date_format, strtotime($block->end_date))); ?></td>
-                            <td class="bbe-ta-c"><?php echo esc_html($nights); ?></td>
-                            <td>
-                                <?php if ($is_imported) : ?>
-                                    <span class="bbe-status bbe-status-approved"><?php esc_html_e('Imported', 'bluebird-booking'); ?></span>
-                                <?php else : ?>
-                                    <span class="bbe-status bbe-status-cancelled"><?php esc_html_e('Manual', 'bluebird-booking'); ?></span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="bbe-muted"><?php echo esc_html($block->reason !== '' ? $block->reason : '—'); ?></td>
-                            <td class="bbe-ta-r">
-                                <?php if ($is_imported) : ?>
-                                    <span class="bbe-muted" title="<?php esc_attr_e('Managed by the connected calendar', 'bluebird-booking'); ?>">&mdash;</span>
-                                <?php else : ?>
-                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-quiet bbe-btn-unblock" data-id="<?php echo esc_attr($block->id); ?>"><?php esc_html_e('Remove', 'bluebird-booking'); ?></button>
-                                <?php endif; ?>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        <?php endif; ?>
-    </div>
+<div class="wrap"><h1><?php esc_html_e( 'Blocked dates', 'bluebird-booking' ); ?></h1>
+	<p><?php esc_html_e( 'Block individual suite nights for owner use or reservations recorded elsewhere. Both the first and last night are included. Blocks cannot overlap active requests or other blocks.', 'bluebird-booking' ); ?></p>
+	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+		<input type="hidden" name="action" value="bbbooking_block"><?php wp_nonce_field( 'bbbooking_block' ); ?>
+		<table class="form-table bbbooking-form-table"><tbody>
+			<tr><th scope="row"><label for="bbblock-suite"><?php esc_html_e( 'Suite', 'bluebird-booking' ); ?></label></th><td><select id="bbblock-suite" name="suite_id" required><option value=""><?php esc_html_e( 'Select a suite', 'bluebird-booking' ); ?></option><?php foreach ( $suites as $suite ) : ?><option value="<?php echo esc_attr( $suite->ID ); ?>"><?php echo esc_html( $suite->post_title ); ?></option><?php endforeach; ?></select></td></tr>
+			<tr><th scope="row"><label for="bbblock-first"><?php esc_html_e( 'First unavailable night', 'bluebird-booking' ); ?></label></th><td><input type="date" name="first" id="bbblock-first" required></td></tr>
+			<tr><th scope="row"><label for="bbblock-last"><?php esc_html_e( 'Last unavailable night', 'bluebird-booking' ); ?></label></th><td><input type="date" name="last" id="bbblock-last" required></td></tr>
+			<tr><th scope="row"><label for="bbblock-reason"><?php esc_html_e( 'Private reason (optional)', 'bluebird-booking' ); ?></label></th><td><input id="bbblock-reason" name="reason" type="text" class="regular-text" maxlength="190"><p class="description"><?php esc_html_e( 'Avoid personal details here; block reasons are not associated with a guest email for WordPress privacy tools.', 'bluebird-booking' ); ?></p></td></tr>
+		</tbody></table>
+		<?php submit_button( __( 'Block nights', 'bluebird-booking' ), 'primary', 'submit', true, $suites ? array() : array( 'disabled' => 'disabled' ) ); ?>
+	</form>
+	<h2><?php esc_html_e( 'Existing blocks', 'bluebird-booking' ); ?></h2>
+	<?php if ( is_wp_error( $list ) ) : ?><div class="notice notice-error inline"><p><?php echo esc_html( $list->get_error_message() ); ?></p></div><?php else : ?>
+	<table class="widefat striped bbbooking-list"><thead><tr><th scope="col"><?php esc_html_e( 'Suite', 'bluebird-booking' ); ?></th><th scope="col"><?php esc_html_e( 'Unavailable nights', 'bluebird-booking' ); ?></th><th scope="col"><?php esc_html_e( 'Private reason', 'bluebird-booking' ); ?></th><th scope="col"><?php esc_html_e( 'Action', 'bluebird-booking' ); ?></th></tr></thead><tbody>
+		<?php if ( empty( $list['items'] ) ) : ?><tr><td colspan="4"><?php esc_html_e( 'No blocked dates.', 'bluebird-booking' ); ?></td></tr><?php endif; ?>
+		<?php foreach ( $list['items'] as $block ) : ?>
+			<?php $last = ( new DateTimeImmutable( $block->end_date, wp_timezone() ) )->modify( '-1 day' )->format( 'Y-m-d' ); ?>
+			<tr><td><?php echo esc_html( get_the_title( (int) $block->suite_id ) ?: sprintf( __( 'Suite #%d', 'bluebird-booking' ), $block->suite_id ) ); ?></td><td><?php echo esc_html( $block->start_date . ' → ' . $last ); ?></td><td><?php echo esc_html( $block->reason ); ?></td><td>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="bbbooking_remove_block"><input type="hidden" name="block_id" value="<?php echo esc_attr( $block->id ); ?>"><?php wp_nonce_field( 'bbbooking_remove_block_' . $block->id ); ?><button class="button" type="submit" aria-label="<?php echo esc_attr( sprintf( __( 'Remove block for %1$s through %2$s', 'bluebird-booking' ), $block->start_date, $last ) ); ?>"><?php esc_html_e( 'Remove', 'bluebird-booking' ); ?></button></form>
+			</td></tr>
+		<?php endforeach; ?>
+	</tbody></table>
+	<?php $this->pagination( 'bbbooking-blocks', $page, $list['total'] ); ?>
+	<?php endif; ?>
 </div>

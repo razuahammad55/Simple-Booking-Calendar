@@ -1,29 +1,23 @@
 <?php
 /**
- * Plugin deactivator class.
+ * Deactivation keeps Suite and booking data intact.
  *
  * @package Bluebird_Booking
  */
 
-if (!defined('ABSPATH')) {
-    exit;
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
 }
 
+/** Deactivation hook for this booking-only milestone. */
 class BBE_Deactivator {
-
-    /**
-     * Deactivate the plugin.
-     *
-     * We do NOT delete booking data on deactivation per requirements.
-     */
-    public static function deactivate() {
-        // Remove the recurring sync tick so nothing keeps running (or firing
-        // loopback requests) while the plugin is inactive. Booking data is
-        // preserved; only the schedule is cleared.
-        if (class_exists('BBE_Ical_Sync')) {
-            BBE_Ical_Sync::unschedule_events();
-        }
-
-        flush_rewrite_rules();
-    }
+	/**
+	 * There are no plugin cron jobs in milestone 1. Do not remove tables,
+	 * Suites, settings, or booking records when the plugin is deactivated.
+	 *
+	 * @return void
+	 */
+	public static function deactivate() {
+		// Intentionally non-destructive.
+	}
 }
