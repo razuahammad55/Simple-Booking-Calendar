@@ -4,10 +4,3 @@
 
 # Local design preview (not part of the plugin)
 preview-demo/
-
-/node_modules/
-/tests/node_modules
-/vendor/
-/build/
-/coverage/
-*.log
