@@ -1,181 +1,186 @@
 <?php
 /**
- * Plugin installation and database upgrades.
+ * Plugin activator class.
  *
  * @package Bluebird_Booking
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
+if (!defined('ABSPATH')) {
+    exit;
 }
 
-/** Handles versioned installation without deleting existing data. */
 class BBE_Activator {
-	/**
-	 * Create tables on activation. Never reset existing options or bookings.
-	 *
-	 * @param bool $network_wide Whether this is a network-wide activation.
-	 * @return void
-	 */
-	public static function activate( $network_wide = false ) {
-		if ( is_multisite() && $network_wide ) {
-			wp_die( esc_html__( 'Activate Bluebird Booking separately for each site. Network-wide activation is not supported.', 'bluebird-booking' ) );
-		}
-		$review = self::mark_legacy_review_if_needed();
-		if ( is_wp_error( $review ) ) {
-			wp_die( esc_html( $review->get_error_message() ) );
-		}
 
-		$result = self::install_or_upgrade();
-		if ( is_wp_error( $result ) ) {
-			wp_die( esc_html( $result->get_error_message() ) );
-		}
-	}
+    /**
+     * Activate the plugin.
+     */
+    public static function activate() {
+        self::create_tables();
+        self::set_default_options();
 
+        update_option('bbe_db_version', BBE_DB_VERSION);
 
-	/**
-	 * Pause website requests on a first install or an in-place replacement when
-	 * recognizable older data exists. Never delete or change that data here.
-	 *
-	 * @return true|WP_Error
-	 */
-	private static function mark_legacy_review_if_needed() {
-		$installed = get_option( 'bluebird_booking_db_version', false );
-		$prefix    = get_option( 'bluebird_booking_table_prefix', false );
-		if ( false !== $installed && false !== $prefix ) {
-			return true;
-		}
-		// An older development install without a pinned prefix needs review too;
-		// otherwise changing the prefix could silently hide its existing data.
-		$legacy = false !== $installed ? true : self::detect_legacy_data();
-		if ( is_wp_error( $legacy ) ) {
-			return $legacy;
-		}
-		if ( $legacy ) {
-			update_option( 'bluebird_booking_legacy_review_required', 1, false );
-			if ( ! get_option( 'bluebird_booking_legacy_review_required', false ) ) {
-				return new WP_Error( 'bbbooking_legacy_check', __( 'Earlier data was detected, but the safety pause could not be saved. Check database permissions before activation.', 'bluebird-booking' ) );
-			}
-		}
-		return true;
-	}
+        // Imported-date housekeeping requires the sync class.
+        if (class_exists('BBE_Ical_Sync')) {
+            BBE_Ical_Sync::schedule_events();
+        }
 
-	/**
-	 * Detect the reference plugin's standard tables and shared Suite post type.
-	 * It may have been installed with a customized table prefix, which cannot be
-	 * reliably discovered here; deployment still requires a manual review.
-	 *
-	 * @return bool|WP_Error
-	 */
-	public static function detect_legacy_data() {
-		global $wpdb;
-		$post = $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type = %s LIMIT 1", BBE_POST_TYPE ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( $wpdb->last_error ) {
-			return new WP_Error( 'bbbooking_legacy_check', __( 'Existing booking data could not be checked. Please check database access before activation.', 'bluebird-booking' ) );
-		}
-		if ( $post ) {
-			return true;
-		}
-		$tables = array();
-		foreach ( array_unique( array( 'bbe_', BBE_TABLE_PREFIX ) ) as $prefix ) {
-			foreach ( array( 'bookings', 'blocked_dates', 'properties' ) as $suffix ) {
-				$tables[] = $wpdb->prefix . $prefix . $suffix;
-			}
-		}
-		foreach ( $tables as $table ) {
-			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			if ( $wpdb->last_error ) {
-				return new WP_Error( 'bbbooking_legacy_check', __( 'Existing booking data could not be checked. Please check database access before activation.', 'bluebird-booking' ) );
-			}
-			if ( $found === $table ) {
-				$row = $wpdb->get_var( "SELECT 1 FROM `$table` LIMIT 1" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-				if ( $wpdb->last_error ) {
-					return new WP_Error( 'bbbooking_legacy_check', __( 'Existing booking data could not be checked. Please check database access before activation.', 'bluebird-booking' ) );
-				}
-				if ( null !== $row ) {
-					return true;
-				}
-			}
-		}
-		return false;
-	}
+        // Probe once, at activation, for a way to run work in a separate PHP
+        // process. Never probed on a page load.
+        $plugin = Bluebird_Booking::get_instance();
 
-	/**
-	 * Whether an administrator must reconcile earlier data before going live.
-	 *
-	 * @return bool
-	 */
-	public static function legacy_review_required() {
-		return ! self::storage_ready() || (bool) get_option( 'bluebird_booking_legacy_review_required', false );
-	}
+        if ($plugin && $plugin->ical_sync) {
+            $plugin->ical_sync->auto_transport(true);
+        }
 
-	/**
-	 * Availability writes must use the installed schema and original prefix.
-	 *
-	 * @return bool
-	 */
-	public static function storage_ready() {
-		return BBE_DB_VERSION === get_option( 'bluebird_booking_db_version', false )
-			&& BBE_TABLE_PREFIX === get_option( 'bluebird_booking_table_prefix', false );
-	}
+        flush_rewrite_rules();
+    }
 
-	/**
-	 * Upgrade the schema after plugin updates, without a front-end schema check.
-	 *
-	 * @return void
-	 */
-	public static function maybe_upgrade() {
-		if ( self::storage_ready() ) {
-			return;
-		}
+    /**
+     * Create / update database tables.
+     */
+    public static function create_tables() {
+        global $wpdb;
 
-		$result = self::mark_legacy_review_if_needed();
-		if ( ! is_wp_error( $result ) ) {
-			$result = self::install_or_upgrade();
-		}
-		if ( is_wp_error( $result ) ) {
-			add_action(
-				'admin_notices',
-				static function () use ( $result ) {
-					if ( current_user_can( 'manage_options' ) ) {
-						printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $result->get_error_message() ) );
-					}
-				}
-			);
-		}
-	}
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
-	/**
-	 * Run the schema upgrade and record its version only after verification.
-	 *
-	 * @return true|WP_Error
-	 */
-	private static function install_or_upgrade() {
-		$prefix = get_option( 'bluebird_booking_table_prefix', false );
-		if ( false !== $prefix && BBE_TABLE_PREFIX !== $prefix ) {
-			return new WP_Error( 'bbbooking_table_prefix', __( 'The booking table prefix changed after activation. Restore the original BBE_TABLE_PREFIX before proceeding.', 'bluebird-booking' ) );
-		}
-		$database = new BBE_Database();
-		$result   = $database->install();
-		if ( is_wp_error( $result ) ) {
-			return $result;
-		}
-		// Verify nested named locks and ownership on one database connection.
-		// Cross-server/cluster lock semantics still require host verification.
-		$probe = $database->probe_lock_support();
-		if ( is_wp_error( $probe ) ) {
-			return $probe;
-		}
-		if ( false === $prefix ) {
-			add_option( 'bluebird_booking_table_prefix', BBE_TABLE_PREFIX, '', false );
-		}
-		if ( BBE_TABLE_PREFIX !== get_option( 'bluebird_booking_table_prefix', false ) ) {
-			return new WP_Error( 'bbbooking_table_prefix', __( 'The booking table prefix could not be recorded safely. No booking data was removed.', 'bluebird-booking' ) );
-		}
-		update_option( 'bluebird_booking_db_version', BBE_DB_VERSION, false );
-		if ( ! self::storage_ready() ) {
-			return new WP_Error( 'bbbooking_schema_version', __( 'The database version could not be recorded. No booking data was removed; please check database permissions.', 'bluebird-booking' ) );
-		}
-		return true;
-	}
+        $charset_collate = $wpdb->get_charset_collate();
+        $p = BBE_TABLE_PREFIX;
+
+        // -----------------------------------------------------------------
+        // Bookings.
+        // -----------------------------------------------------------------
+        $table_bookings = $wpdb->prefix . $p . 'bookings';
+        $sql_bookings = "CREATE TABLE $table_bookings (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            property_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            booking_reference varchar(30) NOT NULL,
+            guest_name varchar(255) NOT NULL,
+            guest_email varchar(255) NOT NULL,
+            guest_phone varchar(50) NOT NULL DEFAULT '',
+            guest_count int(11) NOT NULL DEFAULT 1,
+            check_in date NOT NULL,
+            check_out date NOT NULL,
+            guest_notes text NOT NULL,
+            admin_notes text NOT NULL,
+            occasion varchar(100) NOT NULL DEFAULT '',
+            status varchar(20) NOT NULL DEFAULT 'pending',
+            source varchar(30) NOT NULL DEFAULT 'website',
+            created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY  (id),
+            UNIQUE KEY booking_reference (booking_reference),
+            KEY property_id (property_id),
+            KEY check_in (check_in),
+            KEY check_out (check_out),
+            KEY status (status),
+            KEY guest_email (guest_email)
+        ) $charset_collate;";
+
+        // -----------------------------------------------------------------
+        // Blocked dates (manual + imported from iCal feeds).
+        // -----------------------------------------------------------------
+        $table_blocked = $wpdb->prefix . $p . 'blocked_dates';
+        $sql_blocked = "CREATE TABLE $table_blocked (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            property_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            start_date date NOT NULL,
+            end_date date NOT NULL,
+            reason text NOT NULL,
+            source varchar(40) NOT NULL DEFAULT 'manual',
+            external_uid varchar(191) NOT NULL DEFAULT '',
+            external_sequence int(11) NOT NULL DEFAULT 0,
+            created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY  (id),
+            KEY property_id (property_id),
+            KEY start_date (start_date),
+            KEY end_date (end_date),
+            KEY source (source),
+            KEY external_uid (external_uid)
+        ) $charset_collate;";
+
+        // -----------------------------------------------------------------
+        // Properties (suites). CPT is the source of truth for content;
+        // this table holds the sync + token configuration and is the FK
+        // target for bookings / blocked dates.
+        // -----------------------------------------------------------------
+        $table_properties = $wpdb->prefix . $p . 'properties';
+        $sql_properties = "CREATE TABLE $table_properties (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            post_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            name varchar(255) NOT NULL DEFAULT '',
+            slug varchar(191) NOT NULL DEFAULT '',
+            token varchar(64) NOT NULL DEFAULT '',
+            max_guests int(11) NOT NULL DEFAULT 5,
+            min_nights int(11) NOT NULL DEFAULT 1,
+            bedrooms int(11) NOT NULL DEFAULT 0,
+            location varchar(255) NOT NULL DEFAULT '',
+            sort_order int(11) NOT NULL DEFAULT 0,
+            enabled tinyint(1) NOT NULL DEFAULT 1,
+            created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY  (id),
+            UNIQUE KEY slug (slug),
+            UNIQUE KEY token (token),
+            KEY post_id (post_id)
+        ) $charset_collate;";
+
+        dbDelta($sql_bookings);
+        dbDelta($sql_blocked);
+        dbDelta($sql_properties);
+
+        // "Bookable on this website" no longer exists: every suite is
+        // bookable, so a row left switched off by the old checkbox is brought
+        // back rather than orphaned with no UI to re-enable it.
+        $wpdb->query("UPDATE $table_properties SET enabled = 1 WHERE enabled <> 1");
+
+        // Table-level config worth keeping with the schema.
+        if (!get_option($p . 'schema_ready')) {
+            update_option($p . 'schema_ready', 1);
+        }
+    }
+
+    /**
+     * Set default plugin options.
+     */
+    private static function set_default_options() {
+        $defaults = array(
+            /* General */
+            'admin_email'              => get_option('admin_email'),
+            'business_name'            => get_bloginfo('name'),
+
+            /* Booking rules */
+            'min_advance_days'         => 0,
+            'max_advance_days'         => 365,
+            'min_stay_nights'          => 1,
+            'max_stay_nights'          => 30,
+            'same_day_turnover'        => 1,
+            'currency_symbol'          => '$',
+            'auto_append_calendar'     => 1,
+
+            /* Display */
+            'date_format'              => 'F j, Y',
+            'first_day_of_week'        => 0,
+            'calendar_start_month'     => 'current',
+
+            /* Colours */
+            'brand_accent'             => '#2c3b91',
+
+            /* Notifications */
+            'enable_admin_notifications'  => 1,
+            'enable_guest_notifications'  => 1,
+            'enable_status_notifications' => 1,
+            'email_sender_name'        => get_bloginfo('name'),
+            'email_sender_address'     => 'noreply@' . wp_parse_url(get_bloginfo('url'), PHP_URL_HOST),
+
+            /* iCal */
+            'ical_export_enabled'      => 1,
+            'ical_sync_enabled'        => 1,
+            'ical_sync_interval'       => 30,
+            'ical_export_statuses'     => 'approved',
+            'ical_horizon_months'      => 24,
+            'ical_test_mode'           => 0,
+        );
+
+        add_option('bbe_settings', $defaults);
+    }
 }

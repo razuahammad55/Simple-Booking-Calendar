@@ -1,459 +1,490 @@
 <?php
 /**
- * Database storage and per-suite locking.
+ * Database operations.
+ *
+ * Every availability query is scoped to a property. Overlap logic is
+ * half-open on both sides: two ranges (A,B] and (C,D] conflict when
+ * A < D AND C < B, which is what allows back-to-back stays
+ * (checkout day == next guest's check-in day).
  *
  * @package Bluebird_Booking
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
+if (!defined('ABSPATH')) {
+    exit;
 }
 
-/** Database queries used by the booking service. */
 class BBE_Database {
-	/** @var string */
-	public $bookings_table;
 
-	/** @var string */
-	public $blocks_table;
+    /** @var string */
+    public $bookings_table;
 
-	/** Set table names using the current site's WordPress prefix. */
-	public function __construct() {
-		global $wpdb;
-		$this->bookings_table = $wpdb->prefix . BBE_TABLE_PREFIX . 'booking_requests';
-		$this->blocks_table   = $wpdb->prefix . BBE_TABLE_PREFIX . 'booking_blocks';
-	}
+    /** @var string */
+    public $blocked_table;
 
-	/**
-	 * Create or upgrade the plugin tables.
-	 *
-	 * @return true|WP_Error
-	 */
-	public function install() {
-		global $wpdb;
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+    /** @var string */
+    public $properties_table;
 
-		$collate = $wpdb->get_charset_collate();
-		$requests = "CREATE TABLE {$this->bookings_table} (
-			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-			suite_id bigint(20) unsigned NOT NULL,
-			suite_name varchar(190) NOT NULL,
-			reference varchar(32) NOT NULL,
-			request_key char(64) NOT NULL,
-			guest_name varchar(190) NOT NULL,
-			guest_email varchar(190) NOT NULL DEFAULT '',
-			guest_phone varchar(60) NOT NULL DEFAULT '',
-			guest_count int(10) unsigned NOT NULL,
-			check_in date NOT NULL,
-			check_out date NOT NULL,
-			guest_notes text NOT NULL,
-			status varchar(20) NOT NULL,
-			source varchar(20) NOT NULL,
-			owner_mail varchar(12) NOT NULL DEFAULT 'not_sent',
-			guest_mail varchar(12) NOT NULL DEFAULT 'not_sent',
-			status_mail varchar(12) NOT NULL DEFAULT 'not_sent',
-			created_at datetime NOT NULL,
-			updated_at datetime NOT NULL,
-			PRIMARY KEY  (id),
-			UNIQUE KEY reference (reference),
-			UNIQUE KEY request_key (request_key),
-			KEY availability (suite_id,status,check_in,check_out),
-			KEY guest_email (guest_email)
-		) $collate;";
+    public function __construct() {
+        global $wpdb;
 
-		$blocks = "CREATE TABLE {$this->blocks_table} (
-			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-			suite_id bigint(20) unsigned NOT NULL,
-			start_date date NOT NULL,
-			end_date date NOT NULL,
-			reason varchar(190) NOT NULL DEFAULT '',
-			created_at datetime NOT NULL,
-			PRIMARY KEY  (id),
-			KEY availability (suite_id,start_date,end_date)
-		) $collate;";
+        $p = BBE_TABLE_PREFIX;
 
-		dbDelta( $requests );
-		dbDelta( $blocks );
+        $this->bookings_table   = $wpdb->prefix . $p . 'bookings';
+        $this->blocked_table    = $wpdb->prefix . $p . 'blocked_dates';
+        $this->properties_table = $wpdb->prefix . $p . 'properties';
+    }
 
-		$required = array(
-			$this->bookings_table => array( 'id', 'suite_id', 'suite_name', 'reference', 'request_key', 'guest_name', 'guest_email', 'guest_phone', 'guest_count', 'check_in', 'check_out', 'guest_notes', 'status', 'source', 'owner_mail', 'guest_mail', 'status_mail', 'created_at', 'updated_at' ),
-			$this->blocks_table   => array( 'id', 'suite_id', 'start_date', 'end_date', 'reason', 'created_at' ),
-		);
-		foreach ( $required as $table => $columns ) {
-			// Table names are constructed only from WordPress's prefix and fixed plugin suffixes.
-			$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			if ( $found !== $table ) {
-				return new WP_Error( 'bbbooking_schema', __( 'Bluebird Booking could not prepare its database tables. No booking data was removed. Please check the database permissions.', 'bluebird-booking' ) );
-			}
-			$actual = $wpdb->get_col( "SHOW COLUMNS FROM `$table`", 0 ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			if ( $wpdb->last_error || array_diff( $columns, (array) $actual ) ) {
-				return new WP_Error( 'bbbooking_schema', __( 'Bluebird Booking could not complete its database upgrade. No booking data was removed. Please check the database permissions.', 'bluebird-booking' ) );
-			}
-		}
-		$indexes = $wpdb->get_results( "SHOW INDEX FROM `{$this->bookings_table}`", ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$groups  = array();
-		foreach ( (array) $indexes as $index ) {
-			if ( 0 === (int) $index['Non_unique'] ) {
-				$groups[ $index['Key_name'] ][ (int) $index['Seq_in_index'] ] = $index['Column_name'];
-			}
-		}
-		$unique = array();
-		foreach ( $groups as $columns ) {
-			if ( 1 === count( $columns ) ) {
-				$unique[] = reset( $columns );
-			}
-		}
-		if ( $wpdb->last_error || array_diff( array( 'reference', 'request_key' ), $unique ) ) {
-			return new WP_Error( 'bbbooking_schema', __( 'Bluebird Booking could not create the required unique booking indexes. No booking data was removed.', 'bluebird-booking' ) );
-		}
-		return true;
-	}
+    /* ---------------------------------------------------------------------
+     * Bookings
+     * ------------------------------------------------------------------- */
 
-	/**
-	 * Run one short operation while holding a database connection lock for a suite.
-	 *
-	 * Locks are released automatically if the database connection closes. A busy
-	 * or unsupported lock fails closed. The callback must not perform mail or
-	 * other slow external operations, and its writes must verify lock ownership.
-	 *
-	 * @param int      $suite_id Suite post ID.
-	 * @param callable $callback Callback receiving the lock name.
-	 * @return mixed|WP_Error
-	 */
-	public function with_suite_lock( $suite_id, $callback ) {
-		global $wpdb;
-		if ( ! BBE_Activator::storage_ready() ) {
-			return new WP_Error( 'bbbooking_storage', __( 'Booking storage is not ready. Restore the original table prefix or complete the database setup.', 'bluebird-booking' ) );
-		}
-		$name = 'bbbooking_' . substr( hash( 'sha256', $wpdb->prefix . '|' . BBE_TABLE_PREFIX . '|' . absint( $suite_id ) ), 0, 40 );
-		return $this->with_lock( $name, $callback );
-	}
+    /**
+     * Insert a booking.
+     *
+     * @return int|false
+     */
+    public function insert_booking($data) {
+        global $wpdb;
 
-	/**
-	 * Test lock support during installation, before the schema is marked ready.
-	 * Status changes hold a notification lock and a Suite lock at the same time,
-	 * so both must remain owned by the same connection when nested.
-	 *
-	 * @return true|WP_Error
-	 */
-	public function probe_lock_support() {
-		global $wpdb;
-		$suffix = substr( hash( 'sha256', $wpdb->prefix . '|' . BBE_TABLE_PREFIX ), 0, 40 );
-		return $this->with_lock(
-			'bbbooking_probe_a_' . $suffix,
-			function ( $outer ) use ( $suffix ) {
-				return $this->with_lock(
-					'bbbooking_probe_b_' . $suffix,
-					static function ( $inner ) use ( $outer ) {
-						global $wpdb;
-						$owned = $wpdb->get_var( $wpdb->prepare( 'SELECT (IS_USED_LOCK(%s) = CONNECTION_ID() AND IS_USED_LOCK(%s) = CONNECTION_ID())', $outer, $inner ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-						return '1' === (string) $owned ? true : new WP_Error( 'bbbooking_lock_unavailable', __( 'This database cannot hold the simultaneous locks needed to update bookings safely.', 'bluebird-booking' ) );
-					}
-				);
-			}
-		);
-	}
+        $result = $wpdb->insert(
+            $this->bookings_table,
+            array(
+                'property_id'       => intval($data['property_id']),
+                'booking_reference' => $data['booking_reference'],
+                'guest_name'        => sanitize_text_field($data['guest_name']),
+                'guest_email'       => sanitize_email($data['guest_email']),
+                'guest_phone'       => sanitize_text_field($data['guest_phone']),
+                'guest_count'       => intval($data['guest_count']),
+                'check_in'          => sanitize_text_field($data['check_in']),
+                'check_out'         => sanitize_text_field($data['check_out']),
+                'guest_notes'       => sanitize_textarea_field($data['guest_notes']),
+                'occasion'          => sanitize_text_field(isset($data['occasion']) ? $data['occasion'] : ''),
+                'status'            => 'pending',
+                'source'            => sanitize_key(isset($data['source']) ? $data['source'] : 'website'),
+            ),
+            array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s')
+        );
 
-	/**
-	 * Serialize status-change emails for one booking without holding the Suite
-	 * availability lock during mail delivery.
-	 *
-	 * @param int      $booking_id Booking ID.
-	 * @param callable $callback Operation to run.
-	 * @return mixed|WP_Error
-	 */
-	public function with_notice_lock( $booking_id, $callback ) {
-		global $wpdb;
-		if ( ! BBE_Activator::storage_ready() ) {
-			return new WP_Error( 'bbbooking_storage', __( 'Booking storage is not ready. Restore the original table prefix or complete the database setup.', 'bluebird-booking' ) );
-		}
-		$name = 'bbbooking_mail_' . substr( hash( 'sha256', $wpdb->prefix . '|' . BBE_TABLE_PREFIX . '|' . absint( $booking_id ) ), 0, 40 );
-		return $this->with_lock( $name, $callback );
-	}
+        return $result ? $wpdb->insert_id : false;
+    }
 
-	/**
-	 * @param string   $name Lock name.
-	 * @param callable $callback Operation to run.
-	 * @return mixed|WP_Error
-	 */
-	private function with_lock( $name, $callback ) {
-		global $wpdb;
-		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0) AS acquired', $name ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+    /**
+     * Get a booking by ID.
+     */
+    public function get_booking($booking_id) {
+        global $wpdb;
 
-		if ( ! is_array( $row ) || ! array_key_exists( 'acquired', $row ) || null === $row['acquired'] ) {
-			return new WP_Error( 'bbbooking_lock_unavailable', __( 'Booking is temporarily unavailable because this server cannot safely lock availability. Please contact the owner.', 'bluebird-booking' ) );
-		}
-		if ( 1 !== (int) $row['acquired'] ) {
-			return new WP_Error( 'bbbooking_busy', __( 'Someone else is updating these dates. Please try again in a moment.', 'bluebird-booking' ) );
-		}
+        return $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$this->bookings_table} WHERE id = %d", intval($booking_id))
+        );
+    }
 
-		try {
-			return call_user_func( $callback, $name );
-		} finally {
-			$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		}
-	}
+    /**
+     * Get a booking by reference.
+     */
+    public function get_booking_by_reference($reference) {
+        global $wpdb;
 
-	/**
-	 * Determine whether a Suite is referenced by any booking or owner block.
-	 * Retaining even historical references avoids silently orphaning records.
-	 *
-	 * @param int $suite_id Suite post ID.
-	 * @return bool|WP_Error
-	 */
-	public function suite_has_records( $suite_id ) {
-		global $wpdb;
-		foreach ( array( $this->bookings_table, $this->blocks_table ) as $table ) {
-			$found = $wpdb->get_var( $wpdb->prepare( "SELECT 1 FROM `$table` WHERE suite_id = %d LIMIT 1", absint( $suite_id ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-			if ( $wpdb->last_error ) {
-				return new WP_Error( 'bbbooking_database', __( 'Suite records could not be checked. The Suite was not removed.', 'bluebird-booking' ) );
-			}
-			if ( null !== $found ) {
-				return true;
-			}
-		}
-		return false;
-	}
+        return $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$this->bookings_table} WHERE booking_reference = %s", $reference)
+        );
+    }
 
-	/**
-	 * Find a booking by ID.
-	 *
-	 * @param int $booking_id Booking ID.
-	 * @return object|null
-	 */
-	public function get_booking( $booking_id ) {
-		global $wpdb;
-		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$this->bookings_table} WHERE id = %d", absint( $booking_id ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	}
+    /**
+     * Update booking status.
+     */
+    public function update_booking_status($booking_id, $status) {
+        global $wpdb;
 
-	/**
-	 * Find an existing request by its non-personal, salted idempotency key.
-	 *
-	 * @param string $key Request key.
-	 * @return object|null
-	 */
-	public function get_by_request_key( $key ) {
-		global $wpdb;
-		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$this->bookings_table} WHERE request_key = %s", $key ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	}
+        $valid = array('pending', 'approved', 'rejected', 'cancelled');
+        if (!in_array($status, $valid, true)) {
+            return false;
+        }
 
-	/**
-	 * Insert a validated booking only while this database connection owns the lock.
-	 *
-	 * @param array  $data Validated booking fields.
-	 * @param string $lock Per-suite lock name.
-	 * @return int|WP_Error
-	 */
-	public function insert_booking_locked( $data, $lock ) {
-		global $wpdb;
-		$sql = "INSERT INTO {$this->bookings_table} (suite_id, suite_name, reference, request_key, guest_name, guest_email, guest_phone, guest_count, check_in, check_out, guest_notes, status, source, created_at, updated_at)
-			SELECT %d, %s, %s, %s, %s, %s, %s, %d, %s, %s, %s, %s, %s, %s, %s FROM DUAL
-			WHERE IS_USED_LOCK(%s) = CONNECTION_ID()
-			AND EXISTS (
-				SELECT 1 FROM {$wpdb->posts} AS suite
-				INNER JOIN {$wpdb->postmeta} AS capacity_meta ON capacity_meta.post_id = suite.ID AND capacity_meta.meta_key = %s
-				INNER JOIN {$wpdb->postmeta} AS nights_meta ON nights_meta.post_id = suite.ID AND nights_meta.meta_key = %s
-				WHERE suite.ID = %d AND suite.post_type = %s AND suite.post_status = 'publish'
-				AND capacity_meta.meta_id = (SELECT MIN(meta_id) FROM {$wpdb->postmeta} WHERE post_id = suite.ID AND meta_key = %s)
-				AND nights_meta.meta_id = (SELECT MIN(meta_id) FROM {$wpdb->postmeta} WHERE post_id = suite.ID AND meta_key = %s)
-				AND capacity_meta.meta_value REGEXP '^[1-9][0-9]{0,5}$' AND nights_meta.meta_value REGEXP '^[1-9][0-9]{0,5}$'
-				AND CAST(capacity_meta.meta_value AS UNSIGNED) >= %d AND CAST(nights_meta.meta_value AS UNSIGNED) <= %d
-			)";
-		$result = $wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				$sql,
-				$data['suite_id'],
-				$data['suite_name'],
-				$data['reference'],
-				$data['request_key'],
-				$data['guest_name'],
-				$data['guest_email'],
-				$data['guest_phone'],
-				$data['guest_count'],
-				$data['check_in'],
-				$data['check_out'],
-				$data['guest_notes'],
-				$data['status'],
-				$data['source'],
-				$data['created_at'],
-				$data['created_at'],
-				$lock,
-				BBE_CPT::META . 'max_guests',
-				BBE_CPT::META . 'min_nights',
-				$data['suite_id'],
-				BBE_CPT::POST_TYPE,
-				BBE_CPT::META . 'max_guests',
-				BBE_CPT::META . 'min_nights',
-				$data['guest_count'],
-				$data['nights']
-			)
-		);
-		if ( 0 === $result ) {
-			return new WP_Error( 'bbbooking_guard', __( 'Suite details changed or the connection was interrupted. Please review the form and try again.', 'bluebird-booking' ) );
-		}
-		if ( 1 !== $result ) {
-			return new WP_Error( 'bbbooking_save', __( 'The request could not be saved safely. Please try again or contact the owner.', 'bluebird-booking' ) );
-		}
-		return (int) $wpdb->insert_id;
-	}
+        return $wpdb->update(
+            $this->bookings_table,
+            array('status' => $status),
+            array('id' => intval($booking_id)),
+            array('%s'),
+            array('%d')
+        );
+    }
 
-	/**
-	 * Change a booking's state while holding its Suite lock.
-	 *
-	 * @param int    $id Booking ID.
-	 * @param string $status New status.
-	 * @param string $lock Lock name.
-	 * @return bool
-	 */
-	public function update_status_locked( $id, $status, $lock, $notice_lock ) {
-		global $wpdb;
-		$sql = "UPDATE {$this->bookings_table} SET status = %s, status_mail = 'not_sent', updated_at = %s WHERE id = %d AND IS_USED_LOCK(%s) = CONNECTION_ID() AND IS_USED_LOCK(%s) = CONNECTION_ID()";
-		return 1 === $wpdb->query( $wpdb->prepare( $sql, $status, current_time( 'mysql', true ), $id, $lock, $notice_lock ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
-	}
+    /**
+     * Delete a booking.
+     */
+    public function delete_booking($booking_id) {
+        global $wpdb;
 
-	/**
-	 * Insert a manual block while holding its Suite lock.
-	 *
-	 * @param array  $data Validated block fields.
-	 * @param string $lock Lock name.
-	 * @return int|WP_Error
-	 */
-	public function insert_block_locked( $data, $lock ) {
-		global $wpdb;
-		$sql = "INSERT INTO {$this->blocks_table} (suite_id, start_date, end_date, reason, created_at)
-			SELECT %d, %s, %s, %s, %s FROM DUAL WHERE IS_USED_LOCK(%s) = CONNECTION_ID()
-			AND EXISTS (SELECT 1 FROM {$wpdb->posts} WHERE ID = %d AND post_type = %s AND post_status <> 'trash')";
-		$result = $wpdb->query( $wpdb->prepare( $sql, $data['suite_id'], $data['start_date'], $data['end_date'], $data['reason'], current_time( 'mysql', true ), $lock, $data['suite_id'], BBE_CPT::POST_TYPE ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
-		if ( 1 !== $result ) {
-			return new WP_Error( 'bbbooking_save', __( 'The dates could not be blocked safely. Please try again.', 'bluebird-booking' ) );
-		}
-		return (int) $wpdb->insert_id;
-	}
+        return $wpdb->delete($this->bookings_table, array('id' => intval($booking_id)), array('%d'));
+    }
 
-	/**
-	 * Retrieve a manual block.
-	 *
-	 * @param int $id Block ID.
-	 * @return object|null
-	 */
-	public function get_block( $id ) {
-		global $wpdb;
-		return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$this->blocks_table} WHERE id = %d", absint( $id ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-	}
+    /**
+     * Paginated bookings with filters.
+     */
+    public function get_bookings($args = array()) {
+        global $wpdb;
 
-	/**
-	 * Remove a manual block while holding its Suite lock.
-	 *
-		 * @param int    $id Block ID.
-		 * @param string $lock Lock name.
-		 * @return bool
-	 */
-	public function delete_block_locked( $id, $lock ) {
-		global $wpdb;
-		$sql = "DELETE FROM {$this->blocks_table} WHERE id = %d AND IS_USED_LOCK(%s) = CONNECTION_ID()";
-		return 1 === $wpdb->query( $wpdb->prepare( $sql, $id, $lock ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery
-	}
+        $args = wp_parse_args($args, array(
+            'status'      => '',
+            'search'      => '',
+            'date_from'   => '',
+            'date_to'     => '',
+            'property_id' => 0,
+            'per_page'    => 20,
+            'paged'       => 1,
+            'orderby'     => 'created_at',
+            'order'       => 'DESC',
+        ));
 
-	/**
-	 * Record whether WordPress accepted each initial mail for delivery.
-	 *
-	 * @param int    $id Booking ID.
-	 * @param string $owner Status.
-	 * @param string $guest Status.
-	 * @return void
-	 */
-	public function record_mail_results( $id, $owner, $guest ) {
-		global $wpdb;
-		$allowed = array( 'accepted', 'failed', 'not_sent' );
-		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$this->bookings_table,
-			array(
-				'owner_mail' => in_array( $owner, $allowed, true ) ? $owner : 'not_sent',
-				'guest_mail' => in_array( $guest, $allowed, true ) ? $guest : 'not_sent',
-			),
-			array( 'id' => absint( $id ) ),
-			array( '%s', '%s' ),
-			array( '%d' )
-		);
-	}
+        $where  = array('1=1');
+        $values = array();
 
-	/**
-	 * Record whether the most recent status email was accepted for sending.
-	 * The status condition avoids attaching a result to a newer state.
-	 *
-	 * @param int    $id Booking ID.
-	 * @param string $status State that was emailed.
-	 * @param string $mail accepted, failed, or not_sent.
-	 * @return void
-	 */
-	public function record_status_mail( $id, $status, $mail ) {
-		global $wpdb;
-		$allowed = array( 'accepted', 'failed', 'not_sent' );
-		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
-			$this->bookings_table,
-			array( 'status_mail' => in_array( $mail, $allowed, true ) ? $mail : 'failed' ),
-			array( 'id' => absint( $id ), 'status' => $status ),
-			array( '%s' ),
-			array( '%d', '%s' )
-		);
-	}
+        if (!empty($args['status'])) {
+            $where[]  = 'status = %s';
+            $values[] = sanitize_text_field($args['status']);
+        }
 
-	/**
-	 * Return a paged list of bookings for an authorized admin screen.
-	 *
-	 * @param int    $page Page number.
-	 * @param string $status Optional status filter.
-	 * @return array{items: array, total: int}|WP_Error
-	 */
-	public function list_bookings( $page, $status = '' ) {
-		global $wpdb;
-		$page    = max( 1, absint( $page ) );
-		$allowed = array( 'pending', 'approved', 'rejected', 'cancelled' );
-		$status  = in_array( $status, $allowed, true ) ? $status : '';
-		$where   = '';
-		$args    = array();
-		if ( '' !== $status ) {
-			$where  = ' WHERE status = %s';
-			$args[] = $status;
-		}
-		$count_sql = "SELECT COUNT(*) FROM {$this->bookings_table}" . $where;
-		$total     = $args ? $wpdb->get_var( $wpdb->prepare( $count_sql, $args ) ) : $wpdb->get_var( $count_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( null === $total || $wpdb->last_error ) {
-			return new WP_Error( 'bbbooking_database', __( 'Bookings could not be loaded. Please check the database connection.', 'bluebird-booking' ) );
-		}
-		$args[]   = 25;
-		$args[]   = ( $page - 1 ) * 25;
-		$list_sql = "SELECT * FROM {$this->bookings_table}" . $where . ' ORDER BY created_at DESC, id DESC LIMIT %d OFFSET %d';
-		$items    = $wpdb->get_results( $wpdb->prepare( $list_sql, $args ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( ! is_array( $items ) || $wpdb->last_error ) {
-			return new WP_Error( 'bbbooking_database', __( 'Bookings could not be loaded. Please check the database connection.', 'bluebird-booking' ) );
-		}
-		return array(
-			'items' => is_array( $items ) ? $items : array(),
-			'total' => (int) $total,
-		);
-	}
+        if (!empty($args['property_id'])) {
+            $where[]  = 'property_id = %d';
+            $values[] = intval($args['property_id']);
+        }
 
-	/**
-	 * List a bounded page of owner blocks.
-	 *
-	 * @param int $page Page number.
-	 * @return array{items: array, total: int}|WP_Error
-	 */
-	public function list_blocks( $page ) {
-		global $wpdb;
-		$page  = max( 1, absint( $page ) );
-		$total = $wpdb->get_var( "SELECT COUNT(*) FROM {$this->blocks_table}" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( null === $total || $wpdb->last_error ) {
-			return new WP_Error( 'bbbooking_database', __( 'Blocked dates could not be loaded. Please check the database connection.', 'bluebird-booking' ) );
-		}
-		$items = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$this->blocks_table} ORDER BY start_date DESC, id DESC LIMIT %d OFFSET %d", 25, ( $page - 1 ) * 25 ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( ! is_array( $items ) || $wpdb->last_error ) {
-			return new WP_Error( 'bbbooking_database', __( 'Blocked dates could not be loaded. Please check the database connection.', 'bluebird-booking' ) );
-		}
-		return array(
-			'items' => is_array( $items ) ? $items : array(),
-			'total' => (int) $total,
-		);
-	}
+        if (!empty($args['search'])) {
+            $where[] = '(guest_name LIKE %s OR guest_email LIKE %s OR booking_reference LIKE %s OR guest_phone LIKE %s)';
+            $like    = '%' . $wpdb->esc_like(sanitize_text_field($args['search'])) . '%';
+            $values[] = $like;
+            $values[] = $like;
+            $values[] = $like;
+            $values[] = $like;
+        }
+
+        if (!empty($args['date_from'])) {
+            $where[]  = 'check_in >= %s';
+            $values[] = sanitize_text_field($args['date_from']);
+        }
+
+        if (!empty($args['date_to'])) {
+            $where[]  = 'check_out <= %s';
+            $values[] = sanitize_text_field($args['date_to']);
+        }
+
+        $allowed = array('id', 'booking_reference', 'guest_name', 'check_in', 'check_out', 'status', 'created_at');
+        $orderby = in_array($args['orderby'], $allowed, true) ? $args['orderby'] : 'created_at';
+        $order   = 'ASC' === strtoupper($args['order']) ? 'ASC' : 'DESC';
+
+        $per_page = max(1, intval($args['per_page']));
+        $offset   = (max(1, intval($args['paged'])) - 1) * $per_page;
+
+        $where_sql = implode(' AND ', $where);
+
+        $count_sql = "SELECT COUNT(*) FROM {$this->bookings_table} WHERE $where_sql";
+        if (!empty($values)) {
+            $count_sql = $wpdb->prepare($count_sql, $values);
+        }
+        $total = intval($wpdb->get_var($count_sql));
+
+        $sql      = "SELECT * FROM {$this->bookings_table} WHERE $where_sql ORDER BY $orderby $order LIMIT %d OFFSET %d";
+        $values[] = $per_page;
+        $values[] = $offset;
+
+        $bookings = $wpdb->get_results($wpdb->prepare($sql, $values));
+
+        return array(
+            'bookings' => $bookings,
+            'total'    => $total,
+            'pages'    => (int) ceil($total / $per_page),
+        );
+    }
+
+    /**
+     * Bookings that conflict with a property + date range.
+     *
+     * @param int    $property_id      Property.
+     * @param string $check_in         Y-m-d.
+     * @param string $check_out        Y-m-d.
+     * @param array  $exclude_statuses Statuses that do not block.
+     * @param int    $exclude_id       Booking to ignore.
+     * @return array
+     */
+    public function get_overlapping_bookings($property_id, $check_in, $check_out, $exclude_statuses = null, $exclude_id = null) {
+        if ($exclude_statuses === null) {
+            $exclude_statuses = $this->non_blocking_statuses();
+        }
+
+        global $wpdb;
+
+        $placeholders = implode(',', array_fill(0, count($exclude_statuses), '%s'));
+
+        // Half-open by default (A < D AND C < B) so touching ranges are fine.
+        // With turnover disabled, touching ranges also conflict, which is the
+        // closed interval form (A <= D AND C >= B).
+        $turnover = $this->allows_turnover();
+        $op_end   = $turnover ? '<' : '<=';
+        $op_start = $turnover ? '>' : '>=';
+
+        $sql = "SELECT * FROM {$this->bookings_table}
+                WHERE property_id = %d
+                AND status NOT IN ($placeholders)
+                AND check_in $op_end %s
+                AND check_out $op_start %s";
+
+        $values   = array(intval($property_id));
+        $values   = array_merge($values, $exclude_statuses);
+        $values[] = $check_out;
+        $values[] = $check_in;
+
+        if ($exclude_id) {
+            $sql     .= ' AND id != %d';
+            $values[] = intval($exclude_id);
+        }
+
+        return $wpdb->get_results($wpdb->prepare($sql, $values));
+    }
+
+    /**
+     * Statuses that do not occupy dates.
+     *
+     * A pending request occupies its nights for as long as it is undecided, so
+     * a second guest cannot request dates that are already awaiting review.
+     * Declining (rejected) or cancelling releases them immediately. Nothing
+     * expires automatically: the owner decides.
+     *
+     * @return array
+     */
+    public function non_blocking_statuses() {
+        return array('rejected', 'cancelled');
+    }
+
+    /**
+     * Does this install allow same-day turnover?
+     *
+     * On  (default): one guest's check-out day may be the next guest's
+     *                check-in day — ranges are half-open, so a stay ending on
+     *                the 7th and a stay starting on the 7th do not conflict.
+     * Off:          the suite needs a clear day between stays, so a range that
+     *                merely touches another is treated as a conflict.
+     *
+     * @return bool
+     */
+    public function allows_turnover() {
+        $settings = get_option('bbe_settings', array());
+
+        if (isset($settings['same_day_turnover'])) {
+            return (bool) $settings['same_day_turnover'];
+        }
+
+        return true;
+    }
+
+    /**
+     * Blocked-date rows that overlap a property + range.
+     */
+    public function get_overlapping_blocked_dates($property_id, $start_date, $end_date) {
+        global $wpdb;
+
+        $turnover = $this->allows_turnover();
+        $op_end   = $turnover ? '<' : '<=';
+        $op_start = $turnover ? '>' : '>=';
+
+        return $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT * FROM {$this->blocked_table}
+                 WHERE property_id = %d
+                 AND start_date $op_end %s
+                 AND end_date $op_start %s",
+                intval($property_id),
+                $end_date,
+                $start_date
+            )
+        );
+    }
+
+    /**
+     * All blocked dates, optionally scoped to a property + range.
+     */
+    public function get_blocked_dates($start_date = null, $end_date = null, $property_id = 0) {
+        global $wpdb;
+
+        $sql    = "SELECT * FROM {$this->blocked_table} WHERE 1=1";
+        $values = array();
+
+        if ($property_id) {
+            $sql     .= ' AND property_id = %d';
+            $values[] = intval($property_id);
+        }
+
+        if ($start_date && $end_date) {
+            $sql     .= ' AND start_date <= %s AND end_date >= %s';
+            $values[] = $end_date;
+            $values[] = $start_date;
+        }
+
+        $sql .= ' ORDER BY start_date ASC';
+
+        if (!empty($values)) {
+            return $wpdb->get_results($wpdb->prepare($sql, $values));
+        }
+
+        return $wpdb->get_results($sql);
+    }
+
+    /**
+     * Manual (non-imported) blocks for a property.
+     */
+    public function get_manual_blocks($property_id) {
+        global $wpdb;
+
+        return $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT * FROM {$this->blocked_table}
+                 WHERE property_id = %d AND source = 'manual'
+                 ORDER BY start_date ASC",
+                intval($property_id)
+            )
+        );
+    }
+
+    /**
+     * Insert a blocked date.
+     */
+    public function insert_blocked_date($data) {
+        global $wpdb;
+
+        $result = $wpdb->insert(
+            $this->blocked_table,
+            array(
+                'property_id'  => intval($data['property_id']),
+                'start_date'   => sanitize_text_field($data['start_date']),
+                'end_date'     => sanitize_text_field($data['end_date']),
+                'reason'       => sanitize_textarea_field($data['reason']),
+                'source'       => !empty($data['source']) ? sanitize_key($data['source']) : 'manual',
+                'external_uid' => isset($data['external_uid']) ? sanitize_text_field($data['external_uid']) : '',
+            ),
+            array('%d', '%s', '%s', '%s', '%s', '%s')
+        );
+
+        return $result ? $wpdb->insert_id : false;
+    }
+
+    /**
+     * Delete a blocked date.
+     */
+    public function delete_blocked_date($blocked_id) {
+        global $wpdb;
+
+        return $wpdb->delete($this->blocked_table, array('id' => intval($blocked_id)), array('%d'));
+    }
+
+    /**
+     * Get a single blocked date.
+     */
+    public function get_blocked_date($blocked_id) {
+        global $wpdb;
+
+        return $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$this->blocked_table} WHERE id = %d", intval($blocked_id))
+        );
+    }
+
+    /**
+     * Pending/approved bookings for calendar display.
+     */
+    public function get_bookings_in_range($start_date, $end_date, $property_id = 0) {
+        global $wpdb;
+
+        $sql = "SELECT * FROM {$this->bookings_table}
+                WHERE status IN ('pending', 'approved')
+                AND check_in <= %s
+                AND check_out >= %s";
+
+        $values = array($end_date, $start_date);
+
+        if ($property_id) {
+            $sql     .= ' AND property_id = %d';
+            $values[] = intval($property_id);
+        }
+
+        $sql .= ' ORDER BY check_in ASC';
+
+        return $wpdb->get_results($wpdb->prepare($sql, $values));
+    }
+
+    /**
+     * Bookings that belong in the outbound feed.
+     *
+     * @param int    $property_id Property.
+     * @param string $statuses    Comma separated statuses ('approved' or 'approved,pending').
+     */
+    public function get_exportable_bookings($property_id, $statuses) {
+        global $wpdb;
+
+        $map = array(
+            'approved'         => array('approved'),
+            'approved_pending' => array('approved', 'pending'),
+            'pending'          => array('pending'),
+        );
+
+        $list = isset($map[$statuses]) ? $map[$statuses] : array('approved');
+        $in   = implode(',', array_fill(0, count($list), '%s'));
+
+        $values   = array_merge(array(intval($property_id)), $list);
+        $values[] = current_time('Y-m-d');
+
+        return $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT * FROM {$this->bookings_table}
+                 WHERE property_id = %d
+                 AND status IN ($in)
+                 AND check_out >= %s
+                 ORDER BY check_in ASC",
+                $values
+            )
+        );
+    }
+
+    /**
+     * Check a booking reference exists.
+     */
+    public function booking_reference_exists($reference) {
+        global $wpdb;
+
+        $exists = $wpdb->get_var(
+            $wpdb->prepare("SELECT id FROM {$this->bookings_table} WHERE booking_reference = %s", $reference)
+        );
+
+        return !empty($exists);
+    }
+
+    /**
+     * Count bookings for a property (used in admin summaries).
+     */
+    public function count_bookings($property_id, $status = '') {
+        global $wpdb;
+
+        if ($status) {
+            return intval($wpdb->get_var($wpdb->prepare(
+                "SELECT COUNT(*) FROM {$this->bookings_table} WHERE property_id = %d AND status = %s",
+                intval($property_id),
+                $status
+            )));
+        }
+
+        return intval($wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$this->bookings_table} WHERE property_id = %d",
+            intval($property_id)
+        )));
+    }
+
+    /**
+     * Drop all plugin tables (uninstall only).
+     */
+    public function drop_tables() {
+        global $wpdb;
+
+        $wpdb->query("DROP TABLE IF EXISTS {$this->bookings_table}");
+        $wpdb->query("DROP TABLE IF EXISTS {$this->blocked_table}");
+        $wpdb->query("DROP TABLE IF EXISTS {$this->properties_table}");
+    }
 }

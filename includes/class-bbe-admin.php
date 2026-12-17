@@ -1,322 +1,545 @@
 <?php
 /**
- * Administrative booking, blocked-date, and settings screens.
+ * Admin screens and AJAX.
  *
  * @package Bluebird_Booking
  */
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
+if (!defined('ABSPATH')) {
+    exit;
 }
 
-/** Owner-only management screens. */
 class BBE_Admin {
-	/** @var BBE_Database */
-	private $database;
-	/** @var BBE_Properties */
-	private $suites;
-	/** @var BBE_Bookings */
-	private $bookings;
 
-	/**
-	 * @param BBE_Database       $database Database access.
-	 * @param BBE_Properties   $suites Suite configuration.
-	 * @param BBE_Bookings $bookings Booking service.
-	 */
-	public function __construct( $database, $suites, $bookings ) {
-		$this->database = $database;
-		$this->suites   = $suites;
-		$this->bookings = $bookings;
-		add_action( 'admin_menu', array( $this, 'menus' ) );
-		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
-		add_action( 'admin_notices', array( $this, 'notice' ) );
-		add_action( 'admin_notices', array( $this, 'legacy_notice' ) );
-		add_action( 'admin_post_bbbooking_ack_legacy', array( $this, 'acknowledge_legacy_review' ) );
-		add_action( 'admin_post_bbbooking_status', array( $this, 'save_status' ) );
-		add_action( 'admin_post_bbbooking_manual', array( $this, 'save_manual' ) );
-		add_action( 'admin_post_bbbooking_block', array( $this, 'save_block' ) );
-		add_action( 'admin_post_bbbooking_remove_block', array( $this, 'remove_block' ) );
-		add_action( 'admin_post_bbbooking_settings', array( $this, 'save_settings' ) );
-	}
+    /** @var Bluebird_Booking */
+    private $plugin;
 
-	/** Register management pages under one menu. */
-	public function menus() {
-		add_menu_page( BBE_BRAND, BBE_BRAND, 'manage_options', 'bluebird-booking', array( $this, 'bookings_page' ), 'dashicons-calendar-alt', 26 );
-		add_submenu_page( 'bluebird-booking', __( 'Bookings', 'bluebird-booking' ), __( 'Bookings', 'bluebird-booking' ), 'manage_options', 'bluebird-booking', array( $this, 'bookings_page' ) );
-		add_submenu_page( 'bluebird-booking', __( 'Add booking', 'bluebird-booking' ), __( 'Add booking', 'bluebird-booking' ), 'manage_options', 'bbbooking-manual', array( $this, 'manual_page' ) );
-		add_submenu_page( 'bluebird-booking', __( 'Blocked dates', 'bluebird-booking' ), __( 'Blocked dates', 'bluebird-booking' ), 'manage_options', 'bbbooking-blocks', array( $this, 'blocks_page' ) );
-		add_submenu_page( 'bluebird-booking', __( 'Booking settings', 'bluebird-booking' ), __( 'Settings', 'bluebird-booking' ), 'manage_options', 'bbbooking-settings', array( $this, 'settings_page' ) );
-	}
+    public function __construct($plugin) {
+        $this->plugin = $plugin;
 
-	/**
-	 * Load styling only on this plugin's screens.
-	 *
-	 * @param string $hook WordPress screen hook.
-	 */
-	public function assets( $hook ) {
-		if ( false !== strpos( $hook, 'bluebird-booking' ) || false !== strpos( $hook, 'bbbooking-' ) ) {
-			wp_enqueue_style( 'bbbooking-admin', BBE_PLUGIN_URL . 'admin/css/admin.css', array(), BBE_VERSION );
-		}
-	}
+        add_action('admin_menu', array($this, 'register_menu'));
+        add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
+    }
 
-	/** Show a one-time result notice to the administrator who made the change. */
-	public function notice() {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			return;
-		}
-		$key    = 'bbbooking_notice_' . get_current_user_id();
-		$notice = get_transient( $key );
-		if ( ! is_array( $notice ) || empty( $notice['message'] ) ) {
-			return;
-		}
-		delete_transient( $key );
-		$class = ! empty( $notice['error'] ) ? 'notice-error' : 'notice-success';
-		printf( '<div class="notice %1$s is-dismissible"><p>%2$s</p></div>', esc_attr( $class ), esc_html( $notice['message'] ) );
-	}
+    /**
+     * Menu.
+     */
+    public function register_menu() {
+        add_menu_page(
+            BBE_BRAND,
+            BBE_BRAND,
+            'manage_options',
+            'bbe-bookings',
+            array($this, 'render_bookings_page'),
+            'dashicons-calendar-alt',
+            29
+        );
 
-	/** Warn administrators if earlier data must be reconciled before going live. */
-	public function legacy_notice() {
-		if ( ! current_user_can( 'manage_options' ) || ! BBE_Activator::legacy_review_required() ) {
-			return;
-		}
-		$url = add_query_arg( 'page', 'bbbooking-settings', admin_url( 'admin.php' ) );
-		printf(
-			'<div class="notice notice-error"><p>%1$s <a href="%2$s">%3$s</a></p></div>',
-			esc_html__( 'Bluebird Booking has paused website requests because earlier Suite or booking data was detected. Earlier bookings are not automatically imported.', 'bluebird-booking' ),
-			esc_url( $url ),
-			esc_html__( 'Review the required reconciliation', 'bluebird-booking' )
-		);
-	}
+        add_submenu_page('bbe-bookings', __('Bookings', 'bluebird-booking'), __('Bookings', 'bluebird-booking'), 'manage_options', 'bbe-bookings', array($this, 'render_bookings_page'));
+        add_submenu_page('bbe-bookings', __('Calendar', 'bluebird-booking'), __('Calendar', 'bluebird-booking'), 'manage_options', 'bbe-calendar', array($this, 'render_calendar_page'));
+        add_submenu_page('bbe-bookings', __('Blocked Dates', 'bluebird-booking'), __('Blocked Dates', 'bluebird-booking'), 'manage_options', 'bbe-blocked', array($this, 'render_blocked_page'));
 
-	/**
-	 * @param string $message Notice text.
-	 * @param bool   $error Error state.
-	 */
-	private function set_notice( $message, $error = false ) {
-		set_transient( 'bbbooking_notice_' . get_current_user_id(), array( 'message' => $message, 'error' => $error ), 5 * MINUTE_IN_SECONDS );
-	}
+        // The Suites CPT already appears from registration; add Settings last.
+        add_submenu_page('bbe-bookings', __('Sync & Settings', 'bluebird-booking'), __('Sync & Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
+    }
 
-	/** Require an administrator for every screen and form handler. */
-	private function authorize() {
-		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_die( esc_html__( 'You do not have permission to manage bookings.', 'bluebird-booking' ), '', array( 'response' => 403 ) );
-		}
-	}
+    /**
+     * Assets.
+     */
+    public function enqueue_assets($hook) {
+        $is_our_page = (strpos((string) $hook, 'bbe-') !== false);
+        $screen      = get_current_screen();
+        $is_suite    = $screen && $screen->post_type === BBE_POST_TYPE;
 
-	/**
-	 * Show an error with a browser-back link, preserving the possibility of
-	 * recovering submitted form values without putting personal data in a URL.
-	 *
-	 * @param WP_Error $error Error to show.
-	 */
-	private function stop_with_error( $error ) {
-		wp_die( esc_html( $error->get_error_message() ), esc_html__( 'The change was not saved', 'bluebird-booking' ), array( 'response' => 400, 'back_link' => true ) );
-	}
+        if (!$is_our_page && !$is_suite) {
+            return;
+        }
 
-	/**
-	 * Redirect only to this plugin's own admin page.
-	 *
-	 * @param string $page Menu slug.
-	 * @param array  $args Additional query arguments.
-	 */
-	private function redirect( $page, $args = array() ) {
-		wp_safe_redirect( add_query_arg( array_merge( array( 'page' => $page ), $args ), admin_url( 'admin.php' ) ) );
-		exit;
-	}
+        // mtime-versioned, so an edit is never masked by a cached file.
+        $css_file = BBE_PLUGIN_DIR . 'admin/css/admin.css';
+        $js_file  = BBE_PLUGIN_DIR . 'admin/js/admin.js';
 
-	/**
-	 * @return array<string,string> Translated state labels.
-	 */
-	private function status_labels() {
-		return array(
-			'pending'   => __( 'Pending', 'bluebird-booking' ),
-			'approved'  => __( 'Approved', 'bluebird-booking' ),
-			'rejected'  => __( 'Declined', 'bluebird-booking' ),
-			'cancelled' => __( 'Cancelled', 'bluebird-booking' ),
-		);
-	}
+        wp_enqueue_style('bbe-admin', BBE_PLUGIN_URL . 'admin/css/admin.css', array(), BBE_VERSION . '.' . (file_exists($css_file) ? filemtime($css_file) : 0));
+        wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery'), BBE_VERSION . '.' . (file_exists($js_file) ? filemtime($js_file) : 0), true);
+        wp_enqueue_style('wp-color-picker');
 
-	/**
-	 * @param string $state Stored email state.
-	 * @return string
-	 */
-	private function mail_label( $state ) {
-		$labels = array(
-			'accepted' => __( 'Accepted for sending', 'bluebird-booking' ),
-			'failed'   => __( 'Failed or unknown — contact guest/owner', 'bluebird-booking' ),
-			'not_sent' => __( 'Not sent', 'bluebird-booking' ),
-		);
-		return isset( $labels[ $state ] ) ? $labels[ $state ] : __( 'Unknown', 'bluebird-booking' );
-	}
+        // The Room Details gallery uses the WordPress media modal.
+        if ($is_suite) {
+            wp_enqueue_media();
+        }
 
-	/**
-	 * @param int $id Booking ID.
-	 * @return string
-	 */
-	private function booking_url( $id ) {
-		return add_query_arg( array( 'page' => 'bluebird-booking', 'booking_id' => absint( $id ) ), admin_url( 'admin.php' ) );
-	}
+        wp_localize_script('bbe-admin', 'bbeAdmin', array(
+            'ajaxUrl' => admin_url('admin-ajax.php'),
+            'nonce'   => wp_create_nonce('bbe_admin_nonce'),
+            'i18n'    => array(
+                'confirmApprove'  => __('Approve this booking?', 'bluebird-booking'),
+                'confirmReject'   => __('Reject this booking?', 'bluebird-booking'),
+                'confirmCancel'   => __('Cancel this booking?', 'bluebird-booking'),
+                'confirmDelete'   => __('Delete this booking permanently? This cannot be undone.', 'bluebird-booking'),
+                'confirmUnblock'  => __('Remove this blocked range?', 'bluebird-booking'),
+                'confirmPurge'    => __('Delete every date imported from external calendars for this suite? Manual blocks and bookings are kept. Dates will be re-imported on the next sync.', 'bluebird-booking'),
+                'confirmToken'    => __('Generate a new export URL? The old URL will stop working immediately and must be replaced in Airbnb and VRBO.', 'bluebird-booking'),
+                'saving'          => __('Saving…', 'bluebird-booking'),
+                'syncing'         => __('Syncing…', 'bluebird-booking'),
+                'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
+                'copied'          => __('Copied', 'bluebird-booking'),
+                'addImages'       => __('Add Images', 'bluebird-booking'),
+                'useImages'       => __('Use these images', 'bluebird-booking'),
+                'removeImage'     => __('Remove image', 'bluebird-booking'),
+                'noMedia'         => __('The media library is not available on this screen.', 'bluebird-booking'),
+                'rateRequired'    => __('Please enter a nightly rate before publishing this suite.', 'bluebird-booking'),
+                'overlap'         => __('These dates overlap an existing booking. Block anyway?', 'bluebird-booking'),
+            ),
+        ));
+    }
 
-	/** List requests or show one request's details. */
-	public function bookings_page() {
-		$this->authorize();
-		$id = isset( $_GET['booking_id'] ) && is_scalar( $_GET['booking_id'] ) ? absint( $_GET['booking_id'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading a screen parameter.
-		if ( $id ) {
-			$this->booking_details( $id );
-			return;
-		}
-		$labels = $this->status_labels();
-		$status = isset( $_GET['status'] ) && is_scalar( $_GET['status'] ) ? sanitize_key( wp_unslash( $_GET['status'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$status = isset( $labels[ $status ] ) ? $status : '';
-		$page   = isset( $_GET['paged'] ) && is_scalar( $_GET['paged'] ) ? min( 1000000, max( 1, absint( $_GET['paged'] ) ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$list   = $this->database->list_bookings( $page, $status );
-		include BBE_PLUGIN_DIR . 'admin/views/bookings.php';
-	}
+    /**
+     * Helper: currently selected property filter.
+     */
+    private function current_property_id() {
+        return isset($_GET['property']) ? intval($_GET['property']) : 0;
+    }
 
-	/**
-	 * Display a single request and its status actions.
-	 *
-	 * @param int $id Booking ID.
-	 */
-	private function booking_details( $id ) {
-		$booking = $this->database->get_booking( $id );
-		if ( ! $booking ) {
-			wp_die( esc_html__( 'Booking not found or unavailable.', 'bluebird-booking' ), '', array( 'response' => 404 ) );
-		}
-		$labels = $this->status_labels();
-		include BBE_PLUGIN_DIR . 'admin/views/booking-details.php';
-	}
+    /**
+     * Bookings list.
+     */
+    public function render_bookings_page() {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'bluebird-booking'));
+        }
 
-	/** A manually recorded reservation uses the same validation and locking. */
-	public function manual_page() {
-		$this->authorize();
-		$suites = $this->suites->get_bookable_suites();
-		include BBE_PLUGIN_DIR . 'admin/views/manual-booking.php';
-	}
+        $args = array(
+            'status'      => isset($_GET['status']) ? sanitize_text_field(wp_unslash($_GET['status'])) : '',
+            'search'      => isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '',
+            'date_from'   => isset($_GET['date_from']) ? sanitize_text_field(wp_unslash($_GET['date_from'])) : '',
+            'date_to'     => isset($_GET['date_to']) ? sanitize_text_field(wp_unslash($_GET['date_to'])) : '',
+            'property_id' => $this->current_property_id(),
+            'per_page'    => 20,
+            'paged'       => isset($_GET['paged']) ? max(1, intval($_GET['paged'])) : 1,
+            'orderby'     => isset($_GET['orderby']) ? sanitize_text_field(wp_unslash($_GET['orderby'])) : 'created_at',
+            'order'       => isset($_GET['order']) ? sanitize_text_field(wp_unslash($_GET['order'])) : 'DESC',
+        );
 
-	/** Display owner-created blocks and a form to add a range of nights. */
-	public function blocks_page() {
-		$this->authorize();
-		$page   = isset( $_GET['paged'] ) && is_scalar( $_GET['paged'] ) ? min( 1000000, max( 1, absint( $_GET['paged'] ) ) ) : 1; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$list   = $this->database->list_blocks( $page );
-		$suites = get_posts( array( 'post_type' => BBE_CPT::POST_TYPE, 'post_status' => array( 'publish', 'draft', 'private', 'pending' ), 'posts_per_page' => -1, 'orderby' => 'title', 'order' => 'ASC' ) );
-		include BBE_PLUGIN_DIR . 'admin/views/blocked.php';
-	}
+        $result   = $this->plugin->db->get_bookings($args);
+        $settings = $this->plugin->settings->get_all();
+        $props    = $this->plugin->properties->get_all();
 
-	/** Display the deliberately small set of booking-only settings. */
-	public function settings_page() {
-		$this->authorize();
-		$settings = BBE_Settings::get_all();
-		include BBE_PLUGIN_DIR . 'admin/views/settings.php';
-	}
+        include BBE_PLUGIN_DIR . 'admin/views/bookings.php';
+    }
 
-	/** Resume website requests only after an explicit reconciliation acknowledgement. */
-	public function acknowledge_legacy_review() {
-		$this->authorize();
-		check_admin_referer( 'bbbooking_ack_legacy' );
-		if ( ! isset( $_POST['confirmed'] ) || ! is_scalar( $_POST['confirmed'] ) || '1' !== (string) wp_unslash( $_POST['confirmed'] ) ) {
-			$this->stop_with_error( new WP_Error( 'bbbooking_legacy_review', __( 'Confirm that the earlier data was reconciled before enabling website requests.', 'bluebird-booking' ) ) );
-		}
-		delete_option( 'bluebird_booking_legacy_review_required' );
-		if ( BBE_Activator::legacy_review_required() ) {
-			$this->stop_with_error( new WP_Error( 'bbbooking_legacy_review', __( 'The review acknowledgement could not be saved. Please check the database and try again.', 'bluebird-booking' ) ) );
-		}
-		$this->set_notice( __( 'Website requests are enabled. Continue monitoring and manually reconciling outside reservations.', 'bluebird-booking' ) );
-		$this->redirect( 'bbbooking-settings' );
-	}
+    /**
+     * Calendar page.
+     */
+    public function render_calendar_page() {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'bluebird-booking'));
+        }
 
-	/** Update a booking's state after checking capability and nonce. */
-	public function save_status() {
-		$this->authorize();
-		$id = isset( $_POST['booking_id'] ) && is_scalar( $_POST['booking_id'] ) ? absint( $_POST['booking_id'] ) : 0;
-		check_admin_referer( 'bbbooking_status_' . $id );
-		$status = isset( $_POST['status'] ) && is_scalar( $_POST['status'] ) ? sanitize_key( wp_unslash( $_POST['status'] ) ) : '';
-		$result = $this->bookings->change_status( $id, $status );
-		if ( is_wp_error( $result ) ) {
-			$this->set_notice( $result->get_error_message(), true );
-		} else {
-			$this->set_notice( __( 'Booking status updated. Check the status email result below.', 'bluebird-booking' ) );
-		}
-		$this->redirect( 'bluebird-booking', array( 'booking_id' => $id ) );
-	}
+        $year  = isset($_GET['year']) ? intval($_GET['year']) : intval(current_time('Y'));
+        $month = isset($_GET['month']) ? intval($_GET['month']) : intval(current_time('n'));
+        $props = $this->plugin->properties->get_all();
+        $property = null;
 
-	/** Save a manual booking. */
-	public function save_manual() {
-		$this->authorize();
-		check_admin_referer( 'bbbooking_manual' );
-		$result = $this->bookings->create( wp_unslash( $_POST ), 'manual' );
-		if ( is_wp_error( $result ) ) {
-			$this->stop_with_error( $result );
-		}
-		$this->set_notice( $result['duplicate'] ? __( 'This booking was already saved.', 'bluebird-booking' ) : __( 'Manual booking saved.', 'bluebird-booking' ) );
-		$this->redirect( 'bluebird-booking', array( 'booking_id' => $result['booking']->id ) );
-	}
+        if ($this->current_property_id()) {
+            $property = $this->plugin->properties->get($this->current_property_id());
+        }
+        if (!$property && !empty($props)) {
+            $property = $props[0];
+        }
 
-	/** Add an inclusive manual block. */
-	public function save_block() {
-		$this->authorize();
-		check_admin_referer( 'bbbooking_block' );
-		$input = wp_unslash( $_POST );
-		foreach ( array( 'suite_id', 'first', 'last', 'reason' ) as $field ) {
-			if ( isset( $input[ $field ] ) && ! is_scalar( $input[ $field ] ) ) {
-				$this->stop_with_error( new WP_Error( 'bbbooking_input', __( 'Please check the block details.', 'bluebird-booking' ) ) );
-			}
-		}
-		$result = $this->bookings->block_nights( isset( $input['suite_id'] ) ? absint( $input['suite_id'] ) : 0, isset( $input['first'] ) ? sanitize_text_field( $input['first'] ) : '', isset( $input['last'] ) ? sanitize_text_field( $input['last'] ) : '', isset( $input['reason'] ) ? $input['reason'] : '' );
-		if ( is_wp_error( $result ) ) {
-			$this->stop_with_error( $result );
-		}
-		$this->set_notice( __( 'Nights blocked.', 'bluebird-booking' ) );
-		$this->redirect( 'bbbooking-blocks' );
-	}
+        if ($month < 1) {
+            $month = 12;
+            $year--;
+        }
+        if ($month > 12) {
+            $month = 1;
+            $year++;
+        }
 
-	/** Remove an owner block. */
-	public function remove_block() {
-		$this->authorize();
-		$id = isset( $_POST['block_id'] ) && is_scalar( $_POST['block_id'] ) ? absint( $_POST['block_id'] ) : 0;
-		check_admin_referer( 'bbbooking_remove_block_' . $id );
-		$result = $this->bookings->remove_block( $id );
-		if ( is_wp_error( $result ) ) {
-			$this->set_notice( $result->get_error_message(), true );
-		} else {
-			$this->set_notice( __( 'Block removed.', 'bluebird-booking' ) );
-		}
-		$this->redirect( 'bbbooking-blocks' );
-	}
+        $start = sprintf('%04d-%02d-01', $year, $month);
+        $end   = gmdate('Y-m-t', strtotime($start));
 
-	/** Validate and save settings. */
-	public function save_settings() {
-		$this->authorize();
-		check_admin_referer( 'bbbooking_settings' );
-		$settings = BBE_Settings::validate( wp_unslash( $_POST ) );
-		if ( is_wp_error( $settings ) ) {
-			$this->stop_with_error( $settings );
-		}
-		$result = BBE_Settings::save( $settings );
-		if ( is_wp_error( $result ) ) {
-			$this->stop_with_error( $result );
-		}
-		$this->set_notice( __( 'Settings saved.', 'bluebird-booking' ) );
-		$this->redirect( 'bbbooking-settings' );
-	}
+        $availability = $property ? $this->plugin->availability->get_month_availability($year, $month, $property) : array();
+        $bookings     = $property ? $this->plugin->db->get_bookings_in_range($start, $end, $property->id) : array();
+        $blocked      = $property ? $this->plugin->db->get_blocked_dates($start, $end, $property->id) : array();
+        $settings     = $this->plugin->settings->get_all();
 
-	/**
-	 * Render pagination for 25-item admin lists.
-	 *
-	 * @param string $slug Menu slug.
-	 * @param int    $page Current page.
-	 * @param int    $total Total rows.
-	 * @param array  $extra Additional safe query parameters.
-	 */
-	private function pagination( $slug, $page, $total, $extra = array() ) {
-		$pages = (int) ceil( $total / 25 );
-		if ( $pages < 2 ) {
-			return;
-		}
-		$base  = add_query_arg( array_merge( array( 'page' => $slug, 'paged' => 999999999 ), $extra ), admin_url( 'admin.php' ) );
-		$links = paginate_links( array( 'base' => str_replace( '999999999', '%#%', esc_url( $base ) ), 'format' => '', 'current' => $page, 'total' => $pages, 'type' => 'list' ) );
-		if ( $links ) {
-			echo '<nav class="bbbooking-pagination" aria-label="' . esc_attr__( 'Booking pages', 'bluebird-booking' ) . '">' . wp_kses_post( $links ) . '</nav>';
-		}
-	}
+        include BBE_PLUGIN_DIR . 'admin/views/calendar.php';
+    }
+
+    /**
+     * Blocked dates list.
+     */
+    public function render_blocked_page() {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'bluebird-booking'));
+        }
+
+        $property_id  = $this->current_property_id();
+        $blocked_dates = $this->plugin->db->get_blocked_dates(null, null, $property_id);
+        $props        = $this->plugin->properties->get_all();
+        $settings     = $this->plugin->settings->get_all();
+
+        include BBE_PLUGIN_DIR . 'admin/views/blocked.php';
+    }
+
+    /* ---------------------------------------------------------------------
+     * AJAX
+     * ------------------------------------------------------------------- */
+
+    /**
+     * Shared AJAX guard.
+     */
+    private function ajax_guard() {
+        check_ajax_referer('bbe_admin_nonce', 'nonce');
+
+        if (!current_user_can('manage_options')) {
+            wp_send_json_error(array('message' => __('Permission denied.', 'bluebird-booking')));
+        }
+    }
+
+    /**
+     * AJAX: admin month grid.
+     */
+    public function ajax_get_admin_calendar() {
+        $this->ajax_guard();
+
+        $year  = isset($_POST['year']) ? intval($_POST['year']) : intval(current_time('Y'));
+        $month = isset($_POST['month']) ? intval($_POST['month']) : intval(current_time('n'));
+        $property = $this->plugin->properties->resolve(isset($_POST['property']) ? intval($_POST['property']) : 0);
+
+        $start = sprintf('%04d-%02d-01', $year, $month);
+        $end   = gmdate('Y-m-t', strtotime($start));
+
+        $availability = $this->plugin->availability->get_month_availability($year, $month, $property);
+        $bookings     = $this->plugin->db->get_bookings_in_range($start, $end, $property ? $property->id : 0);
+        $settings     = $this->plugin->settings->get_all();
+
+        ob_start();
+        include BBE_PLUGIN_DIR . 'admin/views/partials/calendar-grid.php';
+        $html = ob_get_clean();
+
+        wp_send_json_success(array(
+            'html'  => $html,
+            'year'  => $year,
+            'month' => $month,
+            'title' => date_i18n('F Y', strtotime($start)),
+        ));
+    }
+
+    /**
+     * AJAX: block dates.
+     */
+    public function ajax_save_blocked_dates() {
+        $this->ajax_guard();
+
+        $property = $this->plugin->properties->resolve(isset($_POST['property']) ? intval($_POST['property']) : 0);
+        if (!$property) {
+            wp_send_json_error(array('message' => __('Choose a suite first.', 'bluebird-booking')));
+        }
+
+        $start_date = isset($_POST['start_date']) ? $this->plugin->bookings->sanitize_date(wp_unslash($_POST['start_date'])) : false;
+        $end_date   = isset($_POST['end_date']) ? $this->plugin->bookings->sanitize_date(wp_unslash($_POST['end_date'])) : false;
+        $reason     = isset($_POST['reason']) ? sanitize_textarea_field(wp_unslash($_POST['reason'])) : '';
+
+        if (!$start_date || !$end_date) {
+            wp_send_json_error(array('message' => __('Please choose valid dates.', 'bluebird-booking')));
+        }
+
+        if ($end_date <= $start_date) {
+            $end_date = gmdate('Y-m-d', strtotime($start_date . ' +1 day'));
+        }
+
+        $overlaps = $this->plugin->db->get_overlapping_blocked_dates($property->id, $start_date, $end_date);
+        $existing_bookings = $this->plugin->db->get_overlapping_bookings($property->id, $start_date, $end_date);
+
+        $id = $this->plugin->db->insert_blocked_date(array(
+            'property_id' => $property->id,
+            'start_date'  => $start_date,
+            'end_date'    => $end_date,
+            'reason'      => $reason,
+            'source'      => 'manual',
+        ));
+
+        if (!$id) {
+            wp_send_json_error(array('message' => __('Could not save the block. Please try again.', 'bluebird-booking')));
+        }
+
+        wp_send_json_success(array(
+            'message'  => __('Dates blocked.', 'bluebird-booking'),
+            'id'       => $id,
+            'bookings' => count($existing_bookings),
+            'blocks'   => count($overlaps),
+        ));
+    }
+
+    /**
+     * AJAX: unblock dates.
+     */
+    public function ajax_delete_blocked_date() {
+        $this->ajax_guard();
+
+        $block_id = isset($_POST['block_id']) ? intval($_POST['block_id']) : 0;
+
+        if (!$block_id) {
+            wp_send_json_error(array('message' => __('Invalid block.', 'bluebird-booking')));
+        }
+
+        $block = $this->plugin->db->get_blocked_date($block_id);
+
+        if ($block && strpos($block->source, 'ical:') === 0) {
+            wp_send_json_error(array(
+                'message' => __('This range came from an external calendar and will be re-imported on the next sync. Remove it from Airbnb/VRBO, or use “Remove imported dates”.', 'bluebird-booking'),
+            ));
+        }
+
+        $this->plugin->db->delete_blocked_date($block_id);
+
+        wp_send_json_success(array('message' => __('Block removed.', 'bluebird-booking')));
+    }
+
+    /**
+     * AJAX: update booking status.
+     */
+    public function ajax_update_booking_status() {
+        $this->ajax_guard();
+
+        $booking_id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
+        $status     = isset($_POST['status']) ? sanitize_text_field(wp_unslash($_POST['status'])) : '';
+
+        if (!$booking_id || !$status) {
+            wp_send_json_error(array('message' => __('Invalid request.', 'bluebird-booking')));
+        }
+
+        $result = $this->plugin->bookings->update_status($booking_id, $status);
+
+        if (!empty($result['success'])) {
+            wp_send_json_success($result);
+        }
+
+        wp_send_json_error($result);
+    }
+
+    /**
+     * AJAX: delete booking.
+     */
+    public function ajax_delete_booking() {
+        $this->ajax_guard();
+
+        $booking_id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
+
+        if (!$booking_id) {
+            wp_send_json_error(array('message' => __('Invalid booking.', 'bluebird-booking')));
+        }
+
+        $this->plugin->db->delete_booking($booking_id);
+
+        wp_send_json_success(array('message' => __('Booking deleted.', 'bluebird-booking')));
+    }
+
+    /**
+     * AJAX: booking details modal.
+     */
+    public function ajax_get_booking_details() {
+        $this->ajax_guard();
+
+        $booking_id = isset($_POST['booking_id']) ? intval($_POST['booking_id']) : 0;
+        $booking    = $this->plugin->db->get_booking($booking_id);
+
+        if (!$booking) {
+            wp_send_json_error(array('message' => __('Booking not found.', 'bluebird-booking')));
+        }
+
+        $property    = $this->plugin->properties->get($booking->property_id);
+        $settings    = $this->plugin->settings->get_all();
+
+        ob_start();
+        include BBE_PLUGIN_DIR . 'admin/views/partials/booking-details.php';
+        $html = ob_get_clean();
+
+        wp_send_json_success(array('html' => $html));
+    }
+
+    /**
+     * AJAX: manual sync.
+     */
+    /**
+     * AJAX: check whether background sync can actually run here.
+     */
+    public function ajax_test_sync() {
+        $this->ajax_guard();
+
+        $sync      = $this->plugin->ical_sync;
+
+        // Re-probe on demand: a host change or PHP upgrade can add the ability
+        // to start a process, and the owner should not have to activate the
+        // plugin again to take advantage of it.
+        $sync->auto_transport(true);
+
+        $diagnosis = $sync->diagnose();
+        $loopback  = $sync->test_loopback();
+        $switched  = false;
+
+        // Visitor-triggered is the default, so a blocked background request is
+        // expected and harmless. Only mention it if the site has deliberately
+        // chosen the background-request path.
+        if ($sync->transport() === 'cli') {
+            $loopback['ok']      = true;
+            $loopback['message'] = __('Refresh runs in a separate PHP process, so neither visitors nor your firewall are involved.', 'bluebird-booking');
+        } elseif ($sync->transport() === 'inline') {
+            $loopback['ok']      = true;
+            $loopback['message'] = __('Automatic refresh runs after each page load, so it does not need background requests. A blocked background request does not affect it.', 'bluebird-booking');
+        } elseif (empty($loopback['ok']) && !empty($loopback['blocked'])) {
+            $sync->set_transport('inline');
+            $switched = true;
+            $loopback['message'] .= ' ' . __('Automatic refresh will now run after page loads instead. No further action is needed.', 'bluebird-booking');
+        }
+
+        wp_send_json_success(array(
+            'state'     => $diagnosis['state'],
+            'message'   => $diagnosis['message'],
+            'fix'       => $diagnosis['fix'],
+            'loopback'  => $loopback,
+            'transport' => $sync->transport(),
+            'switched'  => $switched,
+        ));
+    }
+
+    public function ajax_sync_now() {
+        $this->ajax_guard();
+
+        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
+        $property    = $this->plugin->properties->get($property_id);
+
+        if (!$property) {
+            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
+        }
+
+        $feeds = $this->plugin->cpt->get_feeds($property->post_id);
+
+        if (empty($feeds)) {
+            wp_send_json_error(array('message' => __('No calendars are connected to this suite yet.', 'bluebird-booking')));
+        }
+
+        // One shared path with the automatic sync, so the Active switch means
+        // the same thing whether a person pressed the button or a timer did.
+        $summary = $this->plugin->ical_sync->sync_suite($property->id);
+
+        if ($summary['feeds'] === 0) {
+            wp_send_json_error(array('message' => __('No active calendars on this suite. Tick “Active” next to a calendar to sync it.', 'bluebird-booking')));
+        }
+
+        $imported = $summary['imported'];
+        $removed  = $summary['removed'];
+        $errors   = array();
+
+        if ($summary['errors'] > 0) {
+            $state = $this->plugin->cpt->get_feed_state($property->post_id);
+            foreach ($feeds as $feed) {
+                $fid = isset($feed['id']) ? $feed['id'] : '';
+                if ($fid && !empty($state[$fid]['last_error'])) {
+                    $errors[] = $feed['label'] . ': ' . $state[$fid]['last_error'];
+                }
+            }
+        }
+
+        if (!empty($errors)) {
+            wp_send_json_error(array(
+                'message' => implode(' | ', $errors),
+                'imported' => $imported,
+                'removed'  => $removed,
+            ));
+        }
+
+        wp_send_json_success(array(
+            'message' => sprintf(
+                /* translators: 1: updated events, 2: removed events */
+                __('Sync complete. %1$d dates updated, %2$d released.', 'bluebird-booking'),
+                $imported,
+                $removed
+            ),
+            'imported' => $imported,
+            'removed'  => $removed,
+        ));
+    }
+
+    /**
+     * AJAX: remove imported dates for a suite.
+     */
+    public function ajax_purge_imported() {
+        $this->ajax_guard();
+
+        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
+        $property    = $this->plugin->properties->get($property_id);
+
+        if (!$property) {
+            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
+        }
+
+        $removed = $this->plugin->ical_sync->purge_imported($property->id);
+
+        wp_send_json_success(array(
+            'message' => sprintf(
+                /* translators: %d: number of ranges */
+                _n('%d imported range removed.', '%d imported ranges removed.', $removed, 'bluebird-booking'),
+                $removed
+            ),
+            'removed' => $removed,
+        ));
+    }
+
+    /**
+     * AJAX: rotate export token.
+     */
+    public function ajax_regenerate_token() {
+        $this->ajax_guard();
+
+        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
+        $property    = $this->plugin->properties->get($property_id);
+
+        if (!$property) {
+            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
+        }
+
+        $token = $this->plugin->properties->regenerate_token($property->id);
+        $fresh = $this->plugin->properties->get($property->id);
+
+        wp_send_json_success(array(
+            'message' => __('New export URL generated.', 'bluebird-booking'),
+            'url'     => $this->plugin->properties->get_export_url($fresh),
+            'token'   => $token,
+        ));
+    }
+
+    /**
+     * AJAX: create a booking manually (phone / walk-in).
+     */
+    public function ajax_create_booking() {
+        $this->ajax_guard();
+
+        $data = array(
+            'property_id' => isset($_POST['property']) ? intval($_POST['property']) : 0,
+            'guest_name'  => isset($_POST['guest_name']) ? sanitize_text_field(wp_unslash($_POST['guest_name'])) : '',
+            'guest_email' => isset($_POST['guest_email']) ? sanitize_email(wp_unslash($_POST['guest_email'])) : '',
+            'guest_phone' => isset($_POST['guest_phone']) ? sanitize_text_field(wp_unslash($_POST['guest_phone'])) : '',
+            'guest_count' => isset($_POST['guest_count']) ? intval($_POST['guest_count']) : 1,
+            'check_in'    => isset($_POST['check_in']) ? sanitize_text_field(wp_unslash($_POST['check_in'])) : '',
+            'check_out'   => isset($_POST['check_out']) ? sanitize_text_field(wp_unslash($_POST['check_out'])) : '',
+            'guest_notes' => isset($_POST['guest_notes']) ? sanitize_textarea_field(wp_unslash($_POST['guest_notes'])) : '',
+            'source'      => 'admin',
+        );
+
+        $result = $this->plugin->bookings->create_booking($data);
+
+        if (!empty($result['success']) && !empty($_POST['auto_approve'])) {
+            $this->plugin->bookings->update_status($result['booking']->id, 'approved');
+            $result['message'] = __('Booking created and approved.', 'bluebird-booking');
+        }
+
+        if (!empty($result['success'])) {
+            wp_send_json_success($result);
+        }
+
+        wp_send_json_error($result);
+    }
 }

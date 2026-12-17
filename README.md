@@ -1,73 +1,300 @@
-# Bluebird Booking — milestone 1
+# Bluebird Booking
 
-This is the **fresh, booking-only milestone 1** of Bluebird Booking. The repository root contains the plugin. Test it on a disposable/staging WordPress site before considering installation on the client site. After testing and approval, milestone 2 is intended to update this same plugin with calendar sync and the final UI.
+A self-contained WordPress booking plugin for **Bluebird Estate** — three suites,
+reservation requests, owner approval, and **two-way Airbnb / VRBO calendar sync**.
 
-This version is not a drop-in upgrade for earlier experimental versions: older data is not automatically migrated, and iCal synchronization is not included in milestone 1.
+No paid plugins, no subscriptions, no third-party service. The WordPress site is
+the master calendar.
 
-The familiar organization is retained: `bluebird-booking.php` defines the `BBE_BRAND`, `BBE_REF_PREFIX`, and `BBE_TABLE_PREFIX` constants and the `Bluebird_Booking` instance; PHP classes live in `includes/class-bbe-*.php`; admin CSS, JavaScript and views live under `admin/`; and guest-facing CSS, JavaScript and views live under `public/`. The iCal parser/feed/sync files are intentionally absent until milestone 2. Set the prefixes in the main file before first activation and keep those values through updates. Reference prefixes must be 1–12 uppercase letters or digits; table prefixes use letters, digits or underscores (maximum 20 characters). The installed table prefix is recorded: if it is changed later, booking is paused until the original value is restored. Changing the prefix does not move data.
+---
 
-## Important before going live
+## What it does
 
-1. **Back up the database and files, and test on staging first.** Check whether Airbnb, Vrbo, or other calendars already contain reservations; the plugin does not know about outside bookings automatically.
-2. This milestone is intended for a fresh installation, not alongside an older Bluebird Booking copy. It does not import earlier bookings, blocks, properties, feed settings, or Suite metadata.
-3. As a precaution, recognizable old `bbe_suite` posts or populated default `bbe_` tables trigger a **website-request pause** on first activation. An administrator can still enter manual bookings and blocks. In **Bluebird Booking → Settings**, acknowledge the pause only after the data and all outside reservations have actually been reconciled. This is a warning, not an automated migration: customized legacy table prefixes and other sources may not be detected. Review them even if no warning appears. Do not publish the booking form before reconciliation is complete.
-4. Each Suite represents **independent physical inventory**. Do not create another bookable Suite for the whole property, a combination of Suites, or a duplicate/renamed copy of an existing Suite: this version does not understand overlapping inventory between Suite IDs. Combined stays must be arranged and blocked manually.
-5. There is **no Airbnb/Vrbo synchronization in milestone 1**. Reconcile reservations from every outside channel manually, including future changes and cancellations. If an outside reservation conflicts with an existing pending request, set the affected Suite to draft while resolving it and purge page caches; releasing a request and adding a block are separate actions. Republish only after verifying availability.
-6. Confirm the policies before launch. Pending requests and approved bookings hold dates; pending requests **do not expire automatically**. The default permits same-day checkout/check-in and can be changed in Settings. There is no configured maximum stay or booking horizon. A long or abusive pending request can therefore hold many dates until reviewed. The honeypot and short-lived rate limit are only basic, best-effort protections, not a substitute for monitoring or a site-level anti-abuse strategy.
+| | |
+|---|---|
+| **Suites** | A `Suites` post type. Each suite is separately bookable with its own calendar, rules and iCal connections. |
+| **Booking** | Guests pick dates, submit a request with contact details. No payment taken. |
+| **Approval** | Every request is reviewed in wp-admin — approve, decline, cancel, or add a phone booking manually. |
+| **Blocking** | Block dates for maintenance or owner stays. Blocked dates block everywhere. |
+| **Email** | Branded HTML emails to the owner and the guest, with status-change notifications. |
+| **iCal in** | Airbnb / VRBO export URLs are polled on a schedule; their reservations block dates here. |
+| **iCal out** | Each suite publishes a private `.ics` URL to paste into Airbnb and VRBO. |
 
-## Requirements and installation
+---
 
-- WordPress 6.7 or later and PHP 8.2 or later. Local functional tests used WordPress 6.7.4 and PHP 8.4.28 via PHP-WASM; PHP 8.2 syntax was parsed, but PHP 8.2/8.3 database behavior and production PHP SAPIs have not been verified.
-- A MySQL/MariaDB-compatible database that can hold two connection-scoped `GET_LOCK` locks at once and supports `IS_USED_LOCK` and `RELEASE_LOCK`. Activation probes nested lock ownership and fails closed if it is unavailable. **All writes for a Suite must reach the same database primary with connection-scoped locks**; a multi-primary cluster or connection-multiplexing proxy needs separate host verification. Local concurrency tests used one MySQL 5.7.29 server, not GoDaddy.
-- Database permissions to create/upgrade tables and indexes, and WordPress permissions to manage options. Network-wide multisite activation is not supported; activate and review the plugin separately on each site.
-- A working WordPress mail transport if email notifications are enabled. `wp_mail()` being accepted does not prove inbox delivery. Mail is sent synchronously after the availability lock is released, so a slow mail transport can still delay a guest's response.
+## The honesty section
 
-Build the installable zip with `./tools/build.sh` from the repository root, then upload the resulting `build/bluebird-booking-2.0.0.zip` through WordPress **Plugins → Add New → Upload Plugin**. The zip contains the plugin files, not the test suite or development dependencies. The script refuses to overwrite an existing output file.
+iCal sync **reduces** double bookings dramatically. It cannot eliminate them.
+These limits are structural, not fixable:
 
-Activate on staging, review any safety warning, configure the Suites and Settings, reconcile external reservations, and test a request, approval, decline, block, email delivery, caching, and rollback before exposing the form publicly. Keep a tested backup and verify restoration before live deployment.
+- **It is not instant.** Airbnb refreshes connected calendars about every
+  **3 hours**; VRBO about **30 minutes**. A booking made here may take up to
+  3 hours to block the Airbnb calendar.
+- **Availability only.** iCal carries dates — never prices, photos, guest
+  details or payments. Those stay in each platform.
+- **Our side is fast, theirs isn't.** This site re-checks imported calendars
+  every 15–30 minutes; you cannot speed up Airbnb's side.
 
-## Suite setup and booking form
+If genuinely real-time sync is ever needed, that requires a paid channel
+manager (typically $50–150/month), because only those get API access.
 
-The admin architecture is **one private Suite custom post type** (`bbe_suite`) and a separate **Bookings management screen backed by custom tables**; bookings are not a second custom post type. Suites have no public archive or automatically generated Suite pages. The existing static WPBakery/Rooms page is not modified.
+---
 
-Create one Suite per independent unit. WordPress supplies the Suite title, optional description, and draft/publish controls. The plugin supplies two meta boxes with nine fields:
+## Requirements
 
-| Suite Details (optional) | Booking Details |
-| --- | --- |
-| Bedrooms, beds, bathrooms, Suite size in sq. ft., amenities, photo gallery | Maximum guests and minimum nights are required to accept requests; nightly base rate is optional and stored for reference only. |
+- WordPress 5.8+
+- PHP 7.4+
+- No external libraries
 
-Unknown values stay blank. No tax, cleaning fee, discount, currency, final total, or payment is calculated or collected. A published Suite with no title, maximum guest count, or minimum stay is not bookable. A Suite with any booking history or owner block cannot be trashed/deleted while this plugin is active; set it to draft to stop new requests and preserve its ID and records. Do not recreate the same physical unit as a new Suite, because its old holds would not automatically follow it.
+---
 
-Place one of these shortcodes on a page chosen by the site owner:
+## Installation
 
-```text
-[bluebird_booking]
-[bluebird_booking suite_id="123"]
+1. Zip the plugin folder as `bluebird-booking.zip`.
+2. **Plugins → Add New → Upload Plugin**.
+3. Activate.
+4. A **Bluebird Booking** menu appears, plus a **Suites** post type.
+
+> ⚠️ **Only one version of this plugin may exist in `wp-content/plugins/` at a
+> time.** Two copies declare the same classes and the site will fatal error.
+
+---
+
+## Setup, in order
+
+### 1. Add your suites
+
+**Suites → Add Suite**. For each suite:
+
+- **Title** — the suite name ("Blue Sky Suite")
+- **Content / featured image** — shown on the suite page
+- **Booking Details** (side panel) — nightly rate (display only), sleeps,
+  minimum nights, amenities, bookable on/off
+- **Page Attributes → Order** — controls listing order
+
+Saving creates the bookable record automatically.
+
+### 2. Connect import calendars (Airbnb / VRBO → your site)
+
+On the suite editor, under **Calendar Connections → Import calendars**:
+
+1. Get the iCal link:
+   - **Airbnb:** Calendar → Availability → *Connect calendars* → **Export**
+   - **VRBO:** Calendar → *Import/Export* → **Export**
+2. Paste it into a row, label it, leave **enabled** ticked.
+3. **Update** the suite.
+4. Click **Sync now** to pull the first batch immediately.
+
+You can connect more than one calendar per suite — Airbnb, VRBO, Booking.com,
+or any `.ics` feed.
+
+### 3. Connect the export calendar (your site → Airbnb / VRBO)
+
+Copy the **Export calendar** URL on the same screen and paste it into:
+
+- Airbnb → Calendar → *Connect calendars* → **Import Calendar**
+- VRBO → Calendar → *Import/Export* → **Import**
+
+Bookings **approved** in wp-admin now block those dates on both platforms.
+Pending requests do not, by default — see *Sync & Settings* to change that.
+
+### 4. Put the calendar on the site
+
+```
+[bluebird_booking suite="blue-sky-suite"]
 ```
 
-Replace `123` with the actual WordPress Suite post ID (visible in the Suite editor URL). The first form lets guests select a Suite; the second fixes the Suite. `[bbe_booking]` is also an alias with the same new syntax. The older plugin's `suite`, `selector`, and `auto` attributes are **not compatible** and must be updated; unknown attributes are rejected rather than silently selecting a different Suite. One request covers one independent Suite only.
+- `suite` — the suite's slug (leave it out for a suite selector)
+- `title` — optional heading override
+- `selector="1"` — force a "Choose your suite" dropdown
 
-The calendar shows unavailable **nights**, not guest identities. Checkout is exclusive; the server rechecks availability and the Suite's requirements before saving. Turnover and minimum-stay rules can make additional date combinations invalid. JavaScript refreshes the calendar and form token via uncached endpoints; the form also works without JavaScript when it is served fresh. Exclude the booking page and the plugin's `admin-ajax.php` actions from full-page/CDN caching, ensure any proxy honors `Cache-Control: no-store`, and test this with the actual caching stack. Cached HTML can contain an expired WordPress nonce for non-JavaScript visitors.
+Works with the block editor and Elementor's **Shortcode** widget.
 
-## Owner workflow
+### 5. Make the sync reliable
 
-- **Bookings:** open a request, then approve, decline, cancel, or restore it. Pending and approved states hold dates. Declined and cancelled states release them; restoring them checks conflicts again. A fast double submission of the same unchanged form token returns the original receipt where possible. If the response is lost, retry the unchanged form or contact the property before making a new request.
-- **Add booking:** record an approved manual reservation for a published, configured Suite. Manual bookings use the same conflict, guest-capacity, and minimum-night checks. Use a block and retain the details separately if an existing outside stay does not satisfy those Suite requirements.
-- **Blocked dates:** add the first and last unavailable **night**, both inclusive, for owner use or an outside reservation. Blocks cannot overlap active requests/bookings or other blocks. Do not put personal information in a block reason: WordPress's email-based privacy tools cannot associate it with a guest.
-- **Settings:** choose the owner email and notification/turnover options. The owner email defaults to the WordPress administration email. The admin detail screen shows whether initial and latest status messages were accepted for sending, failed/are unknown, or were not sent. Contact the guest directly when needed.
+WordPress only runs scheduled tasks when someone visits the site, so on a quiet
+site the sync can fall hours behind. Pick one:
 
-The guest form requires name, email, phone, guest count, check-in, and check-out; notes are optional. It uses a hidden honeypot and a best-effort limit of five guest submission attempts per network address per minute. The limit uses a salted, short-lived identifier derived from the web server's `REMOTE_ADDR`, not forwarded headers; users sharing a proxy address may share a limit. WordPress transients are not an atomic distributed rate limiter, and expired database transient rows can remain until WordPress cleanup. Use appropriate host-level protection and disclose it in the site's privacy policy.
+**A. Server cron (best)** — disable WP-Cron and add a real cron job:
 
-## Data, privacy, and upgrades
+```php
+// wp-config.php
+define('DISABLE_WP_CRON', true);
+```
 
-By default the site-prefixed tables end in `bbe_booking_requests` and `bbe_booking_blocks`; the `BBE_TABLE_PREFIX` constant controls the `bbe_` portion. These tables are separate from the reference version’s `bbe_bookings` and `bbe_blocked_dates`; Suite data is stored as WordPress posts and `_bluebird_booking_` post meta. Database installation is versioned and non-destructive. Deactivation or deletion of this plugin does not intentionally delete its tables, Suites, or options. Back up everything before updates and verify the backup/restore process.
+```bash
+*/15 * * * * wget -q -O - https://yoursite.com/wp-cron.php?doing_wp_cron >/dev/null 2>&1
+```
 
-WordPress **Tools → Export Personal Data** and **Erase Personal Data** include guest request contact details and notes while this plugin is active. Erasure retains the reservation reference, Suite, dates, guest count, and status to protect availability; site owners must decide and disclose their retention policy and assess whether retained records remain identifiable. There is no automatic retention/deletion schedule. The site's privacy policy should also describe hosting logs, email providers, and the short-lived submission throttle. Block reasons and information held by external systems are not erased by this integration.
+**B. Free external scheduler** — point cron-job.org (or similar) at
+`https://yoursite.com/wp-cron.php?doing_wp_cron` every 15 minutes.
 
-## Tests and limits
+**C. Nothing** — it still works, just less promptly. *Sync & Settings →
+Calendar sync health* warns you when runs are overdue.
 
-See `tests/README.md` in the source repository (the test suite is not included in the installable zip). The integration suite runs actual shipped methods in a disposable WordPress/MySQL installation. The concurrency suite uses separate PHP-WASM processes and a real local database; the browser suite uses real headless Chromium and a WordPress/PHP-WASM request handler. These tests are valuable but are not a production-host, payment, sync, accessibility-certification, penetration, or independent code review. PHP-WASM is not GoDaddy's Apache/LiteSpeed PHP runtime. Verify the database topology, locks, email, cache behavior, keyboard/screen-reader usability, and live hosting configuration on staging before deployment.
+---
 
-## Milestone 2 boundary
+## Day-to-day
 
-Later work is intended to add individual per-Suite Airbnb/Vrbo calendar feeds, import/export, failure visibility, and the final UI to this **same** plugin while preserving these Suite IDs and booking tables. The required automatic five-minute refresh without visitors depends on a verified server-driven trigger (for example, a host cron invoking WordPress); ordinary visitor-driven WP-Cron or a list of Action Scheduler jobs alone does not establish that guarantee. No third-party scheduling service is required by this milestone. Even a working external calendar feed has propagation delay and cannot guarantee zero cross-platform conflicts.
+| Task | Where |
+|---|---|
+| Review new requests | **Booking requests** (pending badge in the header) |
+| Approve / decline | Row buttons, or the details modal |
+| Add a phone booking | **Calendar → Create booking** |
+| Block dates | **Calendar → Block dates**, or click a day |
+| See what came from Airbnb | **Blocked Dates** — imported rows are tagged |
+| Check sync is healthy | **Sync & Settings** |
+| Remove test data | Suite editor → **Remove imported dates** |
+
+---
+
+## Development
+
+### How availability is decided
+
+`BBE_Availability::is_range_available()` is the single gate, used by the date
+checker, the booking creator and the admin. It:
+
+1. **Fails closed.** A malformed date, a backwards range or a zero-night range
+   is reported as unavailable, never bookable.
+2. **Walks the nights.** A stay occupies `[check-in, check-out)`, so a booking
+   ending on your arrival day and one starting on your departure day are both
+   fine. Comparison is night by night, so a corrupt row cannot open a hole.
+3. **Respects the turnover setting.** With same-day turnover off, touching
+   ranges conflict and the suite needs a clear day between stays.
+4. **Pending requests occupy nights too.** A request blocks its dates from
+   submission until the owner decides, so two guests cannot request the same
+   nights. Declining or cancelling releases them. Imported iCal blocks and
+   owner blocks count as well.
+
+Rates are read from the suite's own **Nightly rate** field
+(`BBE_CPT::META_RATE`). The badge, the summary total and the server-side
+`calculate_total()` all resolve through `get_nightly_rate()`, so they can never
+disagree.
+
+### Booking rules, in plain English
+
+- A stay occupies its check-in night up to, but **not including**, its
+  check-out day.
+- One guest may check out on the morning another checks in (turnover on).
+- A range that crosses a blocked, booked or synced night is refused, and the
+  date you clicked becomes the new check-in.
+- A request occupies its nights from the moment it is submitted, so a second
+  guest cannot request dates that are already awaiting review. Nothing expires
+  on a timer: the owner approves or declines, and declining releases the dates
+  immediately.
+
+### Rebranding
+
+Edit the block at the top of `bluebird-booking.php`:
+
+```php
+define('BBE_BRAND', 'Bluebird Booking');            // safe to change any time
+define('BBE_REF_PREFIX', 'BBE');                    // new refs only
+define('BBE_TABLE_PREFIX', 'bbe_');                 // MUST be set before activation
+define('BBE_SUITE_LABEL_SINGULAR', 'Suite');        // admin menu wording
+define('BBE_SUITE_LABEL_PLURAL', 'Suites');
+define('BBE_SUITE_SLUG', 'suites');                 // public URL base
+```
+
+`BBE_TABLE_PREFIX` after activation orphans all bookings. `BBE_SUITE_SLUG`
+rebuilds rewrite rules automatically the next time WordPress loads, but visit
+**Settings → Permalinks** once if old URLs 404.
+
+---
+
+## Placing the calendar
+
+The widget works in three ways, and all three share one view
+(`public/views/booking-calendar.php`):
+
+1. **Automatic** — on any Suite page the calendar is appended to the content
+   automatically (Settings → *Append calendar to suite pages*). No template
+   work at all.
+2. **Shortcode** — `[bluebird_booking]` with no attributes. It resolves the
+   suite from the page being viewed, so **one shared `single-bbe_suite.php`
+   template is enough** for every suite.
+3. **Pinned** — `[bluebird_booking suite="the-perch"]` forces a specific suite,
+   and `[bluebird_booking selector="1"]` shows a suite dropdown on a shared
+   "Book" page.
+
+Every page keeps its own availability: the widget only ever reads the suite it
+resolves to.
+
+### A single template for all suites
+
+Create `single-bbe_suite.php` in your theme (or a child theme):
+
+```php
+<?php get_header(); ?>
+
+<main class="bbe-suite-single">
+    <?php while (have_posts()) : the_post(); ?>
+        <article <?php post_class(); ?>>
+            <h1><?php the_title(); ?></h1>
+            <?php if (has_post_thumbnail()) : ?>
+                <div class="bbe-suite-hero"><?php the_post_thumbnail('large'); ?></div>
+            <?php endif; ?>
+            <?php the_content(); ?>
+        </article>
+    <?php endwhile; ?>
+</main>
+
+<?php get_footer(); ?>
+```
+
+You do not even need the shortcode in it: with *Append calendar to suite pages*
+on, the calendar is added after `the_content()`. If you would rather place it
+yourself, add `echo do_shortcode('[bluebird_booking]');` where you want it — the
+plugin sees the shortcode and stops appending, so it never renders twice.
+
+---
+
+## Data model
+
+```
+wp_bbe_properties     id, post_id, name, slug, token, max_guests, min_nights, enabled
+wp_bbe_bookings       id, property_id, booking_reference, guest_*, check_in, check_out,
+                      status, source, occasion, ...
+wp_bbe_blocked_dates  id, property_id, start_date, end_date, reason,
+                      source ('manual' | 'ical:<feed>'), external_uid, external_sequence
+```
+
+Content lives in the CPT; bookings and dates live in tables. Availability is
+always scoped by `property_id` — an Airbnb booking on one suite never blocks
+another.
+
+**Overlap rule:** ranges are half-open, `A < D AND C < B`. That is what allows
+back-to-back stays (one guest checks out the morning the next checks in).
+
+---
+
+## Safety rails
+
+These are why the sync can be trusted with a real calendar:
+
+- **First sync is insert-only** — a new feed can never delete anything.
+- **Shrink protection** — if a feed suddenly returns under 50% of its stored
+  events, deletions are skipped and you get a warning. A broken or parked feed
+  cannot wipe your availability.
+- **Errors never delete** — HTTP failures, timeouts and non-calendar bodies
+  leave stored dates untouched.
+- **Locked runs** — overlapping cron runs cannot corrupt data.
+- **UID matching** — cancellations release dates; modifications update in place.
+- **Imported ≠ manual** — *Remove imported dates* never touches your own blocks
+  or real bookings.
+- **Test mode** — the export URL returns an empty calendar, so staging data can
+  never block a live listing.
+
+---
+
+## Uninstall
+
+Deleting the plugin from wp-admin removes its tables, options, scheduled events
+and suite posts. Deactivation alone removes nothing.
+
+---
+
+## Licence
+
+GPL v2 or later.
