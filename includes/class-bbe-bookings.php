@@ -1,360 +1,328 @@
 <?php
 /**
- * Booking management.
+ * Booking validation, availability, and owner actions.
  *
  * @package Bluebird_Booking
  */
 
-if (!defined('ABSPATH')) {
-    exit;
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
 }
 
+/** Coordinates all changes that can affect Suite availability. */
 class BBE_Bookings {
+	/** @var BBE_Database */
+	private $database;
+	/** @var BBE_Properties */
+	private $suites;
+	/** @var BBE_Notifications */
+	private $notifications;
+	/** @var BBE_Availability */
+	private $availability;
 
-    /** @var Bluebird_Booking */
-    private $plugin;
+	/**
+	 * @param BBE_Database            $database Database access.
+	 * @param BBE_Properties        $suites Suite configuration.
+	 * @param BBE_Notifications $notifications Mail delivery.
+	 * @param BBE_Availability|null $availability Optional availability service.
+	 */
+	public function __construct( $database, $suites, $notifications, $availability = null ) {
+		$this->database      = $database;
+		$this->suites        = $suites;
+		$this->notifications = $notifications;
+		$this->availability  = $availability ? $availability : new BBE_Availability( $database );
+	}
 
-    public function __construct($plugin) {
-        $this->plugin = $plugin;
-    }
+	/**
+	 * Validate a date exactly and keep it as a date, not a server-time timestamp.
+	 *
+	 * @param string $value Date in Y-m-d format.
+	 * @return bool
+	 */
+	public static function valid_date( $value ) {
+		if ( ! is_string( $value ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $value, $parts ) ) {
+			return false;
+		}
+		return (int) $parts[1] >= 1000 && checkdate( (int) $parts[2], (int) $parts[3], (int) $parts[1] );
+	}
 
-    /**
-     * Generate a unique booking reference.
-     *
-     * Format: {PREFIX}-YYYYMMDD-XXXX, where XXXX is four random characters
-     * drawn from A-Z and 0-9 (prefix from BBE_REF_PREFIX). The suffix is
-     * random rather than sequential so a reference cannot be guessed from
-     * another one, and the ambiguous-looking characters I, O, 0 and 1 are
-     * excluded so a reference read down the phone cannot be mistyped.
-     *
-     * Suites of 32 characters: 32^4 = 1,048,576 combinations per day. A
-     * collision is still possible, so the caller must be ready to regenerate;
-     * is_reference_unique() is provided for that and the insert is retried.
-     */
-    public function generate_reference() {
-        $prefix = defined('BBE_REF_PREFIX') ? BBE_REF_PREFIX : 'BBE';
-        $date   = current_time('Ymd');
+	/**
+	 * Count Unicode characters without requiring the optional mbstring extension.
+	 *
+	 * @param string $value Sanitized UTF-8 text.
+	 * @return int Character count, or a deliberately invalid large number.
+	 */
+	private static function text_length( $value ) {
+		$count = preg_match_all( '/./us', $value );
+		return false === $count ? PHP_INT_MAX : $count;
+	}
 
-        return $prefix . '-' . $date . '-' . $this->random_suffix();
-    }
+	/**
+	 * Validate and submit a guest request or an owner's manual booking.
+	 *
+	 * The database lock covers the availability check and the guarded insert.
+	 * Notification delivery happens after releasing it. Retrying the same form
+	 * data and token returns its existing result rather than creating a duplicate.
+	 *
+	 * @param array  $input Uns lashed request data.
+	 * @param string $source website or manual.
+	 * @return array|WP_Error
+	 */
+	public function create( $input, $source = 'website' ) {
+		global $wpdb;
+		$source = 'manual' === $source ? 'manual' : 'website';
+		if ( 'website' === $source && BBE_Activator::legacy_review_required() ) {
+			return new WP_Error( 'bbbooking_legacy_review', __( 'Online requests are temporarily unavailable. Please contact the property.', 'bluebird-booking' ) );
+		}
+		$fields = array( 'suite_id', 'guest_name', 'guest_email', 'guest_phone', 'guest_count', 'check_in', 'check_out', 'guest_notes', 'request_token' );
+		foreach ( $fields as $field ) {
+			if ( isset( $input[ $field ] ) && ! is_scalar( $input[ $field ] ) ) {
+				return new WP_Error( 'bbbooking_input', __( 'Please check the information in the form.', 'bluebird-booking' ) );
+			}
+		}
 
-    /**
-     * Four random characters from an unambiguous alphabet.
-     */
-    private function random_suffix() {
-        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        $max      = strlen($alphabet) - 1;
-        $suffix   = '';
+		$suite_id = isset( $input['suite_id'] ) ? trim( (string) $input['suite_id'] ) : '';
+		$count    = isset( $input['guest_count'] ) ? trim( (string) $input['guest_count'] ) : '';
+		if ( ! preg_match( '/^[1-9][0-9]{0,9}$/', $suite_id ) || ! preg_match( '/^[1-9][0-9]{0,5}$/', $count ) ) {
+			return new WP_Error( 'bbbooking_input', __( 'Please select a suite and a valid number of guests.', 'bluebird-booking' ) );
+		}
+		$check_in  = isset( $input['check_in'] ) ? sanitize_text_field( (string) $input['check_in'] ) : '';
+		$check_out = isset( $input['check_out'] ) ? sanitize_text_field( (string) $input['check_out'] ) : '';
+		if ( ! self::valid_date( $check_in ) || ! self::valid_date( $check_out ) || $check_out <= $check_in ) {
+			return new WP_Error( 'bbbooking_dates', __( 'Please choose valid check-in and check-out dates. Check-out must be after check-in.', 'bluebird-booking' ) );
+		}
+		$start  = new DateTimeImmutable( $check_in, wp_timezone() );
+		$end    = new DateTimeImmutable( $check_out, wp_timezone() );
+		$nights = (int) $start->diff( $end )->days;
 
-        for ($i = 0; $i < 4; $i++) {
-            // random_int() is CSPRNG-backed: no predictable sequence.
-            $suffix .= $alphabet[random_int(0, $max)];
-        }
+		$name  = isset( $input['guest_name'] ) ? trim( sanitize_text_field( (string) $input['guest_name'] ) ) : '';
+		$email = isset( $input['guest_email'] ) ? trim( sanitize_email( (string) $input['guest_email'] ) ) : '';
+		$phone = isset( $input['guest_phone'] ) ? trim( sanitize_text_field( (string) $input['guest_phone'] ) ) : '';
+		$notes = isset( $input['guest_notes'] ) ? trim( sanitize_textarea_field( (string) $input['guest_notes'] ) ) : '';
+		$token = isset( $input['request_token'] ) ? strtolower( trim( (string) $input['request_token'] ) ) : '';
+		if ( '' === $name || self::text_length( $name ) > 190 || strlen( $email ) > 190 || self::text_length( $phone ) > 60 || self::text_length( $notes ) > 4000 ) {
+			return new WP_Error( 'bbbooking_contact', __( 'Please enter a name and check the length of the contact details and notes.', 'bluebird-booking' ) );
+		}
+		if ( ( 'website' === $source && ( '' === $email || '' === $phone ) ) || ( '' !== $email && ! is_email( $email ) ) ) {
+			return new WP_Error( 'bbbooking_contact', __( 'Please enter a valid email address and phone number.', 'bluebird-booking' ) );
+		}
+		if ( ! wp_is_uuid( $token, 4 ) ) {
+			return new WP_Error( 'bbbooking_token', __( 'The form has expired. Please reload it and try again.', 'bluebird-booking' ) );
+		}
 
-        return $suffix;
-    }
+		$data = array(
+			'suite_id'    => (int) $suite_id,
+			'suite_name'  => '',
+			'guest_name'  => $name,
+			'guest_email' => $email,
+			'guest_phone' => $phone,
+			'guest_count' => (int) $count,
+			'nights'      => $nights,
+			'check_in'    => $check_in,
+			'check_out'   => $check_out,
+			'guest_notes' => $notes,
+			'status'      => 'manual' === $source ? 'approved' : 'pending',
+			'source'      => $source,
+			'created_at'  => current_time( 'mysql', true ),
+		);
+		$fingerprint = array( $token, $data['suite_id'], $name, $email, $phone, $data['guest_count'], $check_in, $check_out, $notes, $source );
+		$data['request_key'] = hash_hmac( 'sha256', wp_json_encode( $fingerprint ), wp_salt( 'nonce' ) );
 
-    /**
-     * Is this reference free? Used to retry a generated one.
-     */
-    public function is_reference_unique($reference) {
-        return !$this->plugin->db->booking_reference_exists($reference);
-    }
+		$result = $this->database->with_suite_lock(
+			$data['suite_id'],
+			function ( $lock ) use ( $data, $wpdb, $nights ) {
+				$existing = $this->database->get_by_request_key( $data['request_key'] );
+				if ( $wpdb->last_error ) {
+					return new WP_Error( 'bbbooking_database', __( 'The request could not be checked. Please try again or contact the owner.', 'bluebird-booking' ) );
+				}
+				if ( $existing ) {
+					return array( 'booking' => $existing, 'duplicate' => true );
+				}
 
-    /**
-     * Insert a booking, regenerating the reference until it is unique.
-     *
-     * References are random, so two requests made in the same second can
-     * collide. The column is UNIQUE, so a clash fails the insert rather than
-     * creating a duplicate; retrying with a fresh suffix resolves it. Ten
-     * attempts of a 1,048,576-space is far beyond any realistic collision.
-     */
-    private function insert_with_unique_reference($data) {
-        for ($attempt = 0; $attempt < 10; $attempt++) {
-            $reference = $this->generate_reference();
+				$suite = $this->suites->get_bookable_suite( $data['suite_id'], true );
+				if ( is_wp_error( $suite ) ) {
+					return $suite;
+				}
+				if ( 'website' === $data['source'] && $data['check_in'] < current_datetime()->format( 'Y-m-d' ) ) {
+					return new WP_Error( 'bbbooking_past', __( 'Check-in cannot be in the past.', 'bluebird-booking' ) );
+				}
+				if ( $data['guest_count'] > $suite['max_guests'] ) {
+					return new WP_Error( 'bbbooking_capacity', __( 'The number of guests exceeds this suite’s capacity.', 'bluebird-booking' ) );
+				}
+				if ( $nights < $suite['min_nights'] ) {
+					return new WP_Error(
+						'bbbooking_min_nights',
+						sprintf(
+							/* translators: %d: minimum number of nights. */
+							_n( 'This suite requires a minimum stay of %d night.', 'This suite requires a minimum stay of %d nights.', $suite['min_nights'], 'bluebird-booking' ),
+							$suite['min_nights']
+						)
+					);
+				}
+				$data['suite_name'] = wp_html_excerpt( $suite['name'], 190, '' );
+				$conflict = $this->availability->has_conflict( $data['suite_id'], $data['check_in'], $data['check_out'] );
+				if ( is_wp_error( $conflict ) ) {
+					return $conflict;
+				}
+				if ( $conflict ) {
+					return new WP_Error( 'bbbooking_unavailable', __( 'Those dates are no longer available. Please choose different dates.', 'bluebird-booking' ) );
+				}
 
-            if (!$this->is_reference_unique($reference)) {
-                continue;
-            }
+				for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+					try {
+						$data['reference'] = $this->new_reference();
+					} catch ( Throwable $error ) {
+						return new WP_Error( 'bbbooking_random', __( 'The request could not be saved safely. Please try again.', 'bluebird-booking' ) );
+					}
+					$id = $this->database->insert_booking_locked( $data, $lock );
+					if ( ! is_wp_error( $id ) ) {
+						$data['id'] = $id;
+						return array( 'booking' => (object) $data, 'duplicate' => false );
+					}
+					if ( 'bbbooking_guard' === $id->get_error_code() ) {
+						return $id;
+					}
+				}
+				return new WP_Error( 'bbbooking_save', __( 'The request could not be saved safely. Please try again or contact the owner.', 'bluebird-booking' ) );
+			}
+		);
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		if ( ! $result['duplicate'] ) {
+			$this->notifications->new_booking( $result['booking'] );
+		}
+		return $result;
+	}
 
-            $data['booking_reference'] = $reference;
+	/**
+	 * Generate a non-sequential booking reference.
+	 *
+	 * @return string
+	 */
+	private function new_reference() {
+		$alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+		$suffix   = '';
+		for ( $i = 0; $i < 6; $i++ ) {
+			$suffix .= $alphabet[ random_int( 0, strlen( $alphabet ) - 1 ) ];
+		}
+		return BBE_REF_PREFIX . '-' . current_datetime()->format( 'Ymd' ) . '-' . $suffix;
+	}
 
-            $booking_id = $this->plugin->db->insert_booking($data);
+	/**
+	 * Update a booking status without allowing a released booking to overlap.
+	 *
+	 * @param int    $booking_id Booking ID.
+	 * @param string $new_status Requested status.
+	 * @return true|WP_Error
+	 */
+	public function change_status( $booking_id, $new_status ) {
+		$allowed = array( 'pending', 'approved', 'rejected', 'cancelled' );
+		if ( ! in_array( $new_status, $allowed, true ) ) {
+			return new WP_Error( 'bbbooking_status', __( 'Invalid booking status.', 'bluebird-booking' ) );
+		}
+		// Serialize status messages for this booking, but never hold the Suite
+		// availability lock while the mail transport is running.
+		return $this->database->with_notice_lock(
+			$booking_id,
+			function ( $notice_lock ) use ( $booking_id, $new_status ) {
+				$booking = $this->database->get_booking( $booking_id );
+				if ( ! $booking ) {
+					return new WP_Error( 'bbbooking_missing', __( 'Booking not found.', 'bluebird-booking' ) );
+				}
+				$result = $this->database->with_suite_lock(
+					(int) $booking->suite_id,
+					function ( $lock ) use ( $booking_id, $new_status, $notice_lock ) {
+						$current = $this->database->get_booking( $booking_id );
+						if ( ! $current ) {
+							return new WP_Error( 'bbbooking_missing', __( 'Booking not found.', 'bluebird-booking' ) );
+						}
+						if ( $current->status === $new_status ) {
+							return new WP_Error( 'bbbooking_status', __( 'The booking already has that status.', 'bluebird-booking' ) );
+						}
+						if ( in_array( $new_status, array( 'pending', 'approved' ), true ) ) {
+							$conflict = $this->availability->has_conflict( (int) $current->suite_id, $current->check_in, $current->check_out, (int) $current->id );
+							if ( is_wp_error( $conflict ) ) {
+								return $conflict;
+							}
+							if ( $conflict ) {
+								return new WP_Error( 'bbbooking_unavailable', __( 'The status cannot be changed because those dates are now unavailable.', 'bluebird-booking' ) );
+							}
+						}
+						if ( ! $this->database->update_status_locked( (int) $current->id, $new_status, $lock, $notice_lock ) ) {
+							return new WP_Error( 'bbbooking_save', __( 'The status could not be changed safely. Please try again.', 'bluebird-booking' ) );
+						}
+						$current->status = $new_status;
+						return $current;
+					}
+				);
+				if ( is_wp_error( $result ) ) {
+					return $result;
+				}
+				$mail = $this->notifications->status_changed( $result );
+				$this->database->record_status_mail( $result->id, $new_status, $mail );
+				return true;
+			}
+		);
+	}
 
-            if ($booking_id) {
-                return $booking_id;
-            }
-        }
+	/**
+	 * Block an inclusive range of nights for a Suite.
+	 *
+	 * @param int    $suite_id Suite post ID.
+	 * @param string $first First unavailable night.
+	 * @param string $last Last unavailable night, inclusive.
+	 * @param string $reason Optional private owner note.
+	 * @return int|WP_Error
+	 */
+	public function block_nights( $suite_id, $first, $last, $reason = '' ) {
+		$post = get_post( absint( $suite_id ) );
+		if ( ! $post || BBE_CPT::POST_TYPE !== $post->post_type || 'trash' === $post->post_status ) {
+			return new WP_Error( 'bbbooking_suite', __( 'Please select a suite.', 'bluebird-booking' ) );
+		}
+		if ( ! self::valid_date( $first ) || ! self::valid_date( $last ) || $last < $first || $last > '9999-12-30' ) {
+			return new WP_Error( 'bbbooking_dates', __( 'Please enter a valid first and last unavailable night.', 'bluebird-booking' ) );
+		}
+		$end = ( new DateTimeImmutable( $last, wp_timezone() ) )->modify( '+1 day' )->format( 'Y-m-d' );
+		return $this->database->with_suite_lock(
+			(int) $post->ID,
+			function ( $lock ) use ( $post, $first, $end, $reason ) {
+				$conflict = $this->availability->has_conflict( (int) $post->ID, $first, $end );
+				if ( is_wp_error( $conflict ) ) {
+					return $conflict;
+				}
+				if ( $conflict ) {
+					return new WP_Error( 'bbbooking_unavailable', __( 'The range overlaps an existing request, booking, or block.', 'bluebird-booking' ) );
+				}
+				return $this->database->insert_block_locked(
+					array(
+						'suite_id'  => (int) $post->ID,
+						'start_date' => $first,
+						'end_date'   => $end,
+						'reason'     => wp_html_excerpt( sanitize_text_field( $reason ), 190, '' ),
+					),
+					$lock
+				);
+			}
+		);
+	}
 
-        return false;
-    }
-
-    /**
-     * Create a booking from submitted data.
-     *
-     * @param array $data Form data (property_id required).
-     * @return array
-     */
-    public function create_booking($data) {
-        $required = array('property_id', 'guest_name', 'guest_email', 'guest_phone', 'check_in', 'check_out');
-
-        foreach ($required as $field) {
-            if (empty($data[$field])) {
-                return array(
-                    'success' => false,
-                    'message' => __('Please fill in all required fields.', 'bluebird-booking'),
-                );
-            }
-        }
-
-        if (!is_email($data['guest_email'])) {
-            return array(
-                'success' => false,
-                'message' => __('Please enter a valid email address.', 'bluebird-booking'),
-            );
-        }
-
-        $property = $this->plugin->properties->get(intval($data['property_id']));
-        if (!$property) {
-            return array(
-                'success' => false,
-                'message' => __('This suite is not currently accepting bookings.', 'bluebird-booking'),
-            );
-        }
-
-        $check_in  = $this->sanitize_date($data['check_in']);
-        $check_out = $this->sanitize_date($data['check_out']);
-
-        if (!$check_in || !$check_out) {
-            return array(
-                'success' => false,
-                'message' => __('Invalid date format.', 'bluebird-booking'),
-            );
-        }
-
-        $validation = $this->validate_date_range($check_in, $check_out, $property);
-        if (is_wp_error($validation)) {
-            return array(
-                'success' => false,
-                'message' => $validation->get_error_message(),
-            );
-        }
-
-        // Server-side availability check is the last line of defence.
-        if ($this->plugin->availability->is_range_available($property->id, $check_in, $check_out)) {
-            return array(
-                'success' => false,
-                'message' => __('The selected dates are no longer available. Please choose different dates.', 'bluebird-booking'),
-            );
-        }
-
-        // Capacity guard.
-        $guests = isset($data['guest_count']) ? max(1, intval($data['guest_count'])) : 1;
-        if (!empty($property->max_guests) && $guests > intval($property->max_guests)) {
-            return array(
-                'success' => false,
-                'message' => sprintf(
-                    /* translators: %d: maximum guests */
-                    __('%s sleeps a maximum of %d guests. Please contact us for larger groups.', 'bluebird-booking'),
-                    $property->name,
-                    intval($property->max_guests)
-                ),
-            );
-        }
-
-        $booking_id = $this->insert_with_unique_reference(array(
-            'property_id' => $property->id,
-            'guest_name'  => $data['guest_name'],
-            'guest_email' => $data['guest_email'],
-            'guest_phone' => $data['guest_phone'],
-            'guest_count' => $guests,
-            'check_in'    => $check_in,
-            'check_out'   => $check_out,
-            'guest_notes' => isset($data['guest_notes']) ? $data['guest_notes'] : '',
-            'occasion'    => isset($data['occasion']) ? $data['occasion'] : '',
-            'source'      => !empty($data['source']) ? $data['source'] : 'website',
-        ));
-
-        if (!$booking_id) {
-            return array(
-                'success' => false,
-                'message' => __('An error occurred while saving your booking. Please try again.', 'bluebird-booking'),
-            );
-        }
-
-        $booking = $this->plugin->db->get_booking($booking_id);
-        $settings = get_option('bbe_settings', array());
-
-        if (!empty($settings['enable_admin_notifications'])) {
-            $this->plugin->notifications->send_admin_notification($booking, $property);
-        }
-        if (!empty($settings['enable_guest_notifications'])) {
-            $this->plugin->notifications->send_guest_confirmation($booking, $property);
-        }
-
-        return array(
-            'success'   => true,
-            // No reference in the on-page message: the guest receives the full
-            // confirmation, including the reference, by email.
-            'message'   => __('Thank you! Your reservation request has been submitted. We will be in touch shortly.', 'bluebird-booking'),
-            'reference' => $booking->booking_reference,
-            'booking'   => $booking,
-        );
-    }
-
-    /**
-     * Validate a date range against global rules and property rules.
-     *
-     * @param string      $check_in  Y-m-d.
-     * @param string      $check_out Y-m-d.
-     * @param object|null $property  Property row (for per-suite minimum stay).
-     * @return true|WP_Error
-     */
-    public function validate_date_range($check_in, $check_out, $property = null) {
-        $settings = get_option('bbe_settings', array());
-
-        $today       = current_time('Y-m-d');
-        $min_advance = !empty($settings['min_advance_days']) ? intval($settings['min_advance_days']) : 0;
-        $max_advance = !empty($settings['max_advance_days']) ? intval($settings['max_advance_days']) : 365;
-        $min_nights  = $this->min_nights_for($property);
-        $max_nights  = !empty($settings['max_stay_nights']) ? intval($settings['max_stay_nights']) : 30;
-
-        $min_date = gmdate('Y-m-d', strtotime($today . ' +' . $min_advance . ' days'));
-        $max_date = gmdate('Y-m-d', strtotime($today . ' +' . $max_advance . ' days'));
-
-        if ($check_in < $today) {
-            return new WP_Error('past', __('Check-in cannot be in the past.', 'bluebird-booking'));
-        }
-
-        if ($check_in < $min_date) {
-            return new WP_Error('early', sprintf(
-                /* translators: %d: number of days */
-                __('Bookings must be made at least %d day(s) in advance.', 'bluebird-booking'),
-                $min_advance
-            ));
-        }
-
-        if ($check_in > $max_date) {
-            return new WP_Error('late', sprintf(
-                /* translators: %d: number of days */
-                __('Bookings cannot be made more than %d day(s) in advance.', 'bluebird-booking'),
-                $max_advance
-            ));
-        }
-
-        if ($check_out <= $check_in) {
-            return new WP_Error('invalid_range', __('Check-out date must be after check-in date.', 'bluebird-booking'));
-        }
-
-        $nights = $this->calculate_nights($check_in, $check_out);
-
-        if ($nights < $min_nights) {
-            return new WP_Error('min_stay', sprintf(
-                /* translators: %d: number of nights */
-                _n('Minimum stay is %d night.', 'Minimum stay is %d nights.', $min_nights, 'bluebird-booking'),
-                $min_nights
-            ));
-        }
-
-        if ($nights > $max_nights) {
-            return new WP_Error('max_stay', sprintf(
-                /* translators: %d: number of nights */
-                _n('Maximum stay is %d night.', 'Maximum stay is %d nights.', $max_nights, 'bluebird-booking'),
-                $max_nights
-            ));
-        }
-
-        return true;
-    }
-
-    /**
-     * The minimum stay that actually applies to a suite.
-     *
-     * The suite's own value wins; the global rule is the fallback. The
-     * calendar label, the client-side check and the server-side check all call
-     * this, so a guest can never be told "1-night minimum" and then rejected
-     * for one night.
-     *
-     * @param object|null $property
-     * @return int
-     */
-    public function min_nights_for($property = null) {
-        if ($property && !empty($property->min_nights)) {
-            return max(1, intval($property->min_nights));
-        }
-
-        $settings = get_option('bbe_settings', array());
-
-        return !empty($settings['min_stay_nights']) ? max(1, intval($settings['min_stay_nights'])) : 1;
-    }
-
-    /**
-     * Nights between two dates.
-     */
-    public function calculate_nights($check_in, $check_out) {
-        $ci = new DateTime($check_in);
-        $co = new DateTime($check_out);
-
-        return (int) $ci->diff($co)->days;
-    }
-
-    /**
-     * Validate a Y-m-d string.
-     *
-     * @return string|false
-     */
-    public function sanitize_date($date) {
-        $date = trim((string) $date);
-
-        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $date, $m)) {
-            return false;
-        }
-
-        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
-            return false;
-        }
-
-        return sprintf('%04d-%02d-%02d', $m[1], $m[2], $m[3]);
-    }
-
-    /**
-     * Update a booking's status and fire notifications.
-     */
-    public function update_status($booking_id, $new_status) {
-        $booking = $this->plugin->db->get_booking($booking_id);
-
-        if (!$booking) {
-            return array('success' => false, 'message' => __('Booking not found.', 'bluebird-booking'));
-        }
-
-        $valid = array('pending', 'approved', 'rejected', 'cancelled');
-        if (!in_array($new_status, $valid, true)) {
-            return array('success' => false, 'message' => __('Invalid status.', 'bluebird-booking'));
-        }
-
-        if ($booking->status === $new_status) {
-            return array('success' => false, 'message' => __('This booking already has that status.', 'bluebird-booking'));
-        }
-
-        $result = $this->plugin->db->update_booking_status($booking_id, $new_status);
-
-        if ($result === false) {
-            return array('success' => false, 'message' => __('Failed to update booking status.', 'bluebird-booking'));
-        }
-
-        $settings = get_option('bbe_settings', array());
-        if (!empty($settings['enable_status_notifications'])) {
-            $this->plugin->notifications->send_status_notification($booking_id, $new_status);
-        }
-
-        return array(
-            'success' => true,
-            'message' => sprintf(
-                /* translators: 1: reference, 2: new status */
-                __('Booking %1$s updated to %2$s.', 'bluebird-booking'),
-                $booking->booking_reference,
-                ucfirst($new_status)
-            ),
-        );
-    }
+	/**
+	 * Remove an owner block under the same Suite lock.
+	 *
+	 * @param int $block_id Block ID.
+	 * @return true|WP_Error
+	 */
+	public function remove_block( $block_id ) {
+		$block = $this->database->get_block( $block_id );
+		if ( ! $block ) {
+			return new WP_Error( 'bbbooking_missing', __( 'Blocked dates not found.', 'bluebird-booking' ) );
+		}
+		return $this->database->with_suite_lock(
+			(int) $block->suite_id,
+			function ( $lock ) use ( $block_id ) {
+				return $this->database->delete_block_locked( $block_id, $lock ) ? true : new WP_Error( 'bbbooking_save', __( 'The block could not be removed safely. Please try again.', 'bluebird-booking' ) );
+			}
+		);
+	}
 }
