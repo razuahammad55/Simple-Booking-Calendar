@@ -7,7 +7,7 @@
  * with an icon header, a check-in/check-out summary and a price total.
  *
  * @var object|null $property       Resolved suite (null = show selector).
- * @var array       $all_suites     All enabled suites.
+ * @var array       $all_suites     All suites.
  * @var bool        $show_selector
  * @var int         $year
  * @var int         $month
@@ -116,7 +116,7 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                     <div class="bbe-legend">
                         <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-selected"></i><?php esc_html_e('Selected', 'bluebird-booking'); ?></span>
-                        <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Synced', 'bluebird-booking'); ?></span>
+                        <span><i class="bbe-dot bbe-dot-booked"></i><?php esc_html_e('Booked / Blocked', 'bluebird-booking'); ?></span>
                         <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
                     </div>
 

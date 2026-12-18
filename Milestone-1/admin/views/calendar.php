@@ -73,7 +73,7 @@ $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'mon
         <div class="bbe-legend">
             <span><i class="bbe-leg-approved"></i><?php esc_html_e('Approved', 'bluebird-booking'); ?></span>
             <span><i class="bbe-leg-pending"></i><?php esc_html_e('Pending', 'bluebird-booking'); ?></span>
-            <span><i class="bbe-leg-blocked"></i><?php esc_html_e('Blocked / imported', 'bluebird-booking'); ?></span>
+            <span><i class="bbe-leg-blocked"></i><?php esc_html_e('Blocked', 'bluebird-booking'); ?></span>
             <span><i class="bbe-leg-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
         </div>
 
@@ -126,7 +126,7 @@ $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'mon
 
         <div class="bbe-card bbe-block-panel" id="bbe-block-panel" hidden>
             <h2><?php esc_html_e('Block dates', 'bluebird-booking'); ?></h2>
-            <p class="bbe-sub"><?php esc_html_e('Blocked dates are hidden from guests on your website and exported to Airbnb and VRBO.', 'bluebird-booking'); ?></p>
+            <p class="bbe-sub"><?php esc_html_e('Blocked dates are unavailable for booking on your website.', 'bluebird-booking'); ?></p>
 
             <div class="bbe-form-grid">
                 <label class="bbe-field">

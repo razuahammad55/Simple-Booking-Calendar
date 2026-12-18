@@ -18,21 +18,6 @@ class BBE_Activator {
         self::create_tables();
         self::set_default_options();
 
-        update_option('bbe_db_version', BBE_DB_VERSION);
-
-        // Imported-date housekeeping requires the sync class.
-        if (class_exists('BBE_Ical_Sync')) {
-            BBE_Ical_Sync::schedule_events();
-        }
-
-        // Probe once, at activation, for a way to run work in a separate PHP
-        // process. Never probed on a page load.
-        $plugin = Bluebird_Booking::get_instance();
-
-        if ($plugin && $plugin->ical_sync) {
-            $plugin->ical_sync->auto_transport(true);
-        }
-
         flush_rewrite_rules();
     }
 
@@ -78,7 +63,7 @@ class BBE_Activator {
         ) $charset_collate;";
 
         // -----------------------------------------------------------------
-        // Blocked dates (manual + imported from iCal feeds).
+        // Manually blocked dates.
         // -----------------------------------------------------------------
         $table_blocked = $wpdb->prefix . $p . 'blocked_dates';
         $sql_blocked = "CREATE TABLE $table_blocked (
@@ -87,22 +72,17 @@ class BBE_Activator {
             start_date date NOT NULL,
             end_date date NOT NULL,
             reason text NOT NULL,
-            source varchar(40) NOT NULL DEFAULT 'manual',
-            external_uid varchar(191) NOT NULL DEFAULT '',
-            external_sequence int(11) NOT NULL DEFAULT 0,
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
             KEY property_id (property_id),
             KEY start_date (start_date),
-            KEY end_date (end_date),
-            KEY source (source),
-            KEY external_uid (external_uid)
+            KEY end_date (end_date)
         ) $charset_collate;";
 
         // -----------------------------------------------------------------
         // Properties (suites). CPT is the source of truth for content;
-        // this table holds the sync + token configuration and is the FK
-        // target for bookings / blocked dates.
+        // this table holds bookable configuration and is the FK target
+        // for bookings and blocked dates.
         // -----------------------------------------------------------------
         $table_properties = $wpdb->prefix . $p . 'properties';
         $sql_properties = "CREATE TABLE $table_properties (
@@ -110,33 +90,20 @@ class BBE_Activator {
             post_id bigint(20) unsigned NOT NULL DEFAULT 0,
             name varchar(255) NOT NULL DEFAULT '',
             slug varchar(191) NOT NULL DEFAULT '',
-            token varchar(64) NOT NULL DEFAULT '',
             max_guests int(11) NOT NULL DEFAULT 5,
             min_nights int(11) NOT NULL DEFAULT 1,
             bedrooms int(11) NOT NULL DEFAULT 0,
             location varchar(255) NOT NULL DEFAULT '',
             sort_order int(11) NOT NULL DEFAULT 0,
-            enabled tinyint(1) NOT NULL DEFAULT 1,
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
             UNIQUE KEY slug (slug),
-            UNIQUE KEY token (token),
             KEY post_id (post_id)
         ) $charset_collate;";
 
         dbDelta($sql_bookings);
         dbDelta($sql_blocked);
         dbDelta($sql_properties);
-
-        // "Bookable on this website" no longer exists: every suite is
-        // bookable, so a row left switched off by the old checkbox is brought
-        // back rather than orphaned with no UI to re-enable it.
-        $wpdb->query("UPDATE $table_properties SET enabled = 1 WHERE enabled <> 1");
-
-        // Table-level config worth keeping with the schema.
-        if (!get_option($p . 'schema_ready')) {
-            update_option($p . 'schema_ready', 1);
-        }
     }
 
     /**
@@ -171,14 +138,6 @@ class BBE_Activator {
             'enable_status_notifications' => 1,
             'email_sender_name'        => get_bloginfo('name'),
             'email_sender_address'     => 'noreply@' . wp_parse_url(get_bloginfo('url'), PHP_URL_HOST),
-
-            /* iCal */
-            'ical_export_enabled'      => 1,
-            'ical_sync_enabled'        => 1,
-            'ical_sync_interval'       => 30,
-            'ical_export_statuses'     => 'approved',
-            'ical_horizon_months'      => 24,
-            'ical_test_mode'           => 0,
         );
 
         add_option('bbe_settings', $defaults);

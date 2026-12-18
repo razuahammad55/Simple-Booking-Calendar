@@ -65,7 +65,7 @@ if (!empty($bookings)) {
 
         for ($day = 1; $day <= $total_days; $day++) {
             $date = sprintf('%04d-%02d-%02d', $year, $month, $day);
-            $info = isset($availability[$date]) ? $availability[$date] : array('status' => 'available', 'booking_id' => null, 'label' => '', 'source' => '');
+            $info = isset($availability[$date]) ? $availability[$date] : array('status' => 'available', 'booking_id' => null, 'label' => '');
 
             $classes = array('bbe-cell');
             $label   = '';
@@ -92,9 +92,7 @@ if (!empty($bookings)) {
 
                 case 'blocked':
                     $classes[] = 'is-blocked';
-                    $tag = strpos($info['source'], 'ical:') === 0
-                        ? __('Imported', 'bluebird-booking')
-                        : __('Blocked', 'bluebird-booking');
+                    $tag = __('Blocked', 'bluebird-booking');
                     $label = $info['label'];
                     break;
 

@@ -3,7 +3,7 @@
  * Uninstall handler for Bluebird Booking.
  *
  * Runs only when the plugin is deleted from the Plugins screen. Removes all
- * plugin data: options, custom tables, scheduled events and transients.
+ * plugin data: options, custom tables and transients.
  *
  * @package Bluebird_Booking
  */
@@ -15,23 +15,10 @@ if (!defined('WP_UNINSTALL_PLUGIN')) {
 
 global $wpdb;
 
-// Clear scheduled sync first so nothing writes during teardown.
-wp_clear_scheduled_hook('bbe_ical_sync_event');
-
 // Options.
 $options = array(
     'bbe_settings',
-    'bbe_db_version',
-    'bbe_schema_ready',
-    'bbe_ical_last_run',
-    'bbe_ical_last_success',
-    'bbe_ical_queue',
-    'bbe_ical_next_sweep',
-    'bbe_ical_transport',
-    'bbe_ical_caps',
-    'bbe_ical_last_inline',
-    'bbe_ical_loopback_ok',
-    'bbe_ical_sync_lock',
+    'bbe_suite_slug_cache',
 );
 
 foreach ($options as $option) {

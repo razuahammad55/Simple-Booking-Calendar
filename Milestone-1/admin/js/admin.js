@@ -216,186 +216,6 @@
         }
     });
 
-    /* ------------------------------------------------------------- sync tools */
-
-    $(document).on('click', '.bbe-sync-now', function () {
-        var $btn = $(this);
-        var $out = $btn.siblings('.bbe-sync-result');
-
-        busy($btn, t('syncing', 'Syncing…'));
-
-        post('bbe_sync_now', { property: $btn.data('property') })
-            .done(function (res) {
-                if (res && res.success) {
-                    $out.text(res.data.message);
-                    setTimeout(function () { window.location.reload(); }, 1200);
-                } else {
-                    $out.text((res.data && res.data.message) || t('error', 'Something went wrong.'));
-                }
-            })
-            .fail(function (xhr) {
-                var message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
-                $out.text(message || t('error', 'Something went wrong.'));
-            })
-            .always(function () {
-                unbusy($btn);
-            });
-    });
-
-    $('#bbe-test-sync').on('click', function () {
-        var $btn = $(this);
-        var $out = $('#bbe-sync-test');
-
-        busy($btn, t('testing', 'Testing…'));
-        $out.prop('hidden', false).removeClass('is-ok is-bad').text('');
-
-        post('bbe_test_sync', {}).done(function (res) {
-            var data = (res && res.data) || {};
-            var loop = data.loopback || {};
-            var ok = !!loop.ok;
-
-            $out.addClass(ok ? 'is-ok' : 'is-bad');
-
-            var lines = [];
-            if (data.message) {
-                lines.push(data.message + (data.fix ? ' ' + data.fix : ''));
-            }
-            if (loop.message) {
-                lines.push(loop.message);
-            }
-
-            $out.text(lines.join(' '));
-        }).fail(function (xhr) {
-            var message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
-            $out.addClass('is-bad').text(message || t('error', 'Something went wrong.'));
-        }).always(function () {
-            unbusy($btn);
-        });
-    });
-
-    $('#bbe-sync-all').on('click', function () {
-        var $btn = $(this);
-        var $cards = $('.bbe-feed-card');
-        var total = $cards.length;
-        var done = 0;
-
-        if (!total) {
-            return;
-        }
-
-        busy($btn, t('syncing', 'Syncing…'));
-
-        $cards.each(function () {
-            var $rotate = $(this).find('.bbe-regen-token');
-            post('bbe_sync_now', { property: $rotate.data('property') }).always(function () {
-                done++;
-                if (done === total) {
-                    window.location.reload();
-                }
-            });
-        });
-    });
-
-    $(document).on('click', '.bbe-purge-imported', function () {
-        var $btn = $(this);
-
-        if (!window.confirm(t('confirmPurge', 'Remove all imported dates for this suite?'))) {
-            return;
-        }
-
-        busy($btn);
-
-        post('bbe_purge_imported', { property: $btn.data('property') })
-            .done(function (res) {
-                var $out = $btn.siblings('.bbe-sync-result');
-                $out.text(res && res.data ? res.data.message : '');
-                setTimeout(function () { window.location.reload(); }, 1200);
-            })
-            .fail(function () {
-                window.alert(t('error', 'Something went wrong.'));
-            })
-            .always(function () {
-                unbusy($btn);
-            });
-    });
-
-    $(document).on('click', '.bbe-regen-token', function () {
-        var $btn = $(this);
-
-        if (!window.confirm(t('confirmToken', 'Generate a new export URL?'))) {
-            return;
-        }
-
-        busy($btn);
-
-        post('bbe_regenerate_token', { property: $btn.data('property') })
-            .done(function (res) {
-                if (res && res.success && res.data.url) {
-                    var $input = $btn.closest('.bbe-copy-row').find('.bbe-copy-input');
-                    $input.val(res.data.url).trigger('select');
-                }
-            })
-            .always(function () {
-                unbusy($btn);
-            });
-    });
-
-    /* ------------------------------------------------------------------- copy */
-
-    $(document).on('click', '.bbe-copy-btn', function () {
-        var $btn = $(this);
-        var $input = $btn.siblings('.bbe-copy-input');
-
-        var $label = $btn.find('.bbe-copy-label');
-        var target = $label.length ? $label : $btn;
-
-        function done() {
-            var original = target.text();
-            target.text(t('copied', 'Copied'));
-            setTimeout(function () { target.text(original); }, 1600);
-        }
-
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText($input.val()).then(done);
-        } else {
-            $input.trigger('select');
-            document.execCommand('copy');
-            done();
-        }
-    });
-
-    /* ---------------------------------------------------- suite editor feeds */
-
-    $('#bbe-add-feed').on('click', function () {
-        var $row = $('#bbe-feeds .bbe-feed-row').first().clone();
-
-        $row.find('input[type="url"]').val('');
-        $row.find('input[type="hidden"]').val('');
-        $row.find('select').prop('selectedIndex', 0);
-        $row.find('.bbe-feed-status').remove();
-
-        // The enabled checkbox is indexed by row, so the clone needs a fresh
-        // index or two rows would post to the same slot.
-        var $check = $row.find('input[type="checkbox"]');
-        var index = $('#bbe-feeds .bbe-feed-row').length;
-        $check.attr('name', 'bbe_feed_enabled[' + index + ']').prop('checked', true);
-
-        $('#bbe-feeds').append($row);
-        $row.find('.bbe-feed-url').focus();
-    });
-
-    $(document).on('click', '.bbe-feed-remove', function () {
-        var $row = $(this).closest('.bbe-feed-row');
-
-        if ($('#bbe-feeds .bbe-feed-row').length > 1) {
-            $row.remove();
-        } else {
-            // Never leave the panel without a row to type into.
-            $row.find('input[type="url"]').val('');
-            $row.find('input[type="hidden"]').val('');
-        }
-    });
-
     /* --------------------------------------------------------------- gallery */
 
     var galleryFrame = null;
@@ -518,15 +338,15 @@
             return !isNaN(value) && value > 0;
         }
 
-        function sync() {
+        function updateRateNote() {
             if (!$note.length) {
                 return;
             }
             $note.prop('hidden', hasRate());
         }
 
-        $rate.on('input change', sync);
-        sync();
+        $rate.on('input change', updateRateNote);
+        updateRateNote();
 
         // Catch the click before WordPress submits, so the message appears
         // next to the field instead of the page reloading to a draft.
