@@ -1,10 +1,9 @@
 <?php
 /**
- * Suite (property) custom post type + calendar connection meta box.
+ * Suite (property) custom post type and booking detail meta boxes.
  *
- * Content lives in the CPT. The bookable configuration (iCal URLs,
- * export token, capacity) lives in the properties table, so queries
- * never have to go through post meta.
+ * Content lives in the CPT. Bookable configuration such as capacity
+ * lives in the properties table.
  *
  * @package Bluebird_Booking
  */
@@ -18,11 +17,9 @@ class BBE_CPT {
     /** @var Bluebird_Booking */
     private $plugin;
 
-    const META_FEEDS     = '_bbe_ical_feeds';
     const META_GALLERY   = '_bbe_gallery';
     const META_AMENITIES = '_bbe_amenities';
     const META_RATE      = '_bbe_nightly_rate';
-    const META_STATE     = '_bbe_feed_state';
 
     public function __construct($plugin) {
         $this->plugin = $plugin;
@@ -33,8 +30,6 @@ class BBE_CPT {
         // Runs before the post is written, so a missing rate blocks publishing.
         add_filter('wp_insert_post_data', array($this, 'block_publish_without_rate'), 10, 2);
         add_action('before_delete_post', array($this, 'delete_suite_data'));
-        add_filter('manage_' . BBE_POST_TYPE . '_posts_columns', array($this, 'admin_columns'));
-        add_action('manage_' . BBE_POST_TYPE . '_posts_custom_column', array($this, 'admin_column_content'), 10, 2);
         add_action('admin_head', array($this, 'admin_styles'));
     }
 
@@ -69,7 +64,7 @@ class BBE_CPT {
             'menu_icon'          => 'dashicons-building',
             'menu_position'      => 29,
             'supports'           => array('title', 'editor', 'thumbnail', 'excerpt', 'page-attributes'),
-            // The suite editor is built from classic meta boxes (rate, feeds,
+            // The suite editor is built from classic meta boxes (rate and
             // sleeping capacity). The block editor does not POST those fields,
             // so REST must stay off or the data is silently discarded.
             'show_in_rest'       => false,
@@ -90,7 +85,6 @@ class BBE_CPT {
         $boxes = array(
             'bbe_suite_room'     => array(__('Room Details', 'bluebird-booking'), 'render_room_box', 'normal', 'high'),
             'bbe_suite_details'  => array(__('Booking Details', 'bluebird-booking'), 'render_details_box', 'normal', 'high'),
-            'bbe_suite_calendar' => array(__('Calendar Connections', 'bluebird-booking'), 'render_calendar_box', 'normal', 'default'),
         );
 
         foreach ($boxes as $id => $box) {
@@ -268,150 +262,6 @@ class BBE_CPT {
     }
 
     /**
-     * Render the calendar connections box.
-     */
-    public function render_calendar_box($post) {
-        $property = $this->plugin->properties->get_by_post_id($post->ID);
-        $feeds    = $this->get_feeds($post->ID);
-        $state    = $this->get_feed_state($post->ID);
-
-        $export_url = $property ? $this->plugin->properties->get_export_url($property) : '';
-        ?>
-        <div class="bbe-mb bbe-mb-cal">
-
-            <div class="bbe-cal-section bbe-cal-export">
-                <div class="bbe-cal-head">
-                    <span class="bbe-cal-icon" aria-hidden="true">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7.5 7.5 4.5-4.5 4.5 4.5"/><path d="M4 15v3a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-3"/></svg>
-                    </span>
-                    <div class="bbe-cal-headtext">
-                        <h3><?php esc_html_e('Export Calendar (Our Site → Airbnb / VRBO)', 'bluebird-booking'); ?></h3>
-                        <p><?php esc_html_e('Use this URL to import your calendar on Airbnb or VRBO. The link ends with .ics and always shows the latest availability.', 'bluebird-booking'); ?></p>
-                    </div>
-                </div>
-
-                <?php if ($export_url) : ?>
-                    <div class="bbe-copy-row">
-                        <input type="text" readonly class="bbe-copy-input" id="bbe-export-url"
-                               value="<?php echo esc_attr($export_url); ?>"
-                               onclick="this.select();" spellcheck="false">
-                        <button type="button" class="bbe-btn bbe-btn-primary bbe-copy-btn">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
-                            <span class="bbe-copy-label"><?php esc_html_e('Copy', 'bluebird-booking'); ?></span>
-                        </button>
-                    </div>
-                    <p class="bbe-mb-help"><?php esc_html_e('Keep this URL private. It is the only key needed to read this suite’s availability.', 'bluebird-booking'); ?></p>
-                <?php else : ?>
-                    <p class="bbe-mb-help"><em><?php esc_html_e('Publish this suite once to generate its export URL.', 'bluebird-booking'); ?></em></p>
-                <?php endif; ?>
-            </div>
-
-            <div class="bbe-cal-section bbe-cal-import">
-                <div class="bbe-cal-head">
-                    <span class="bbe-cal-icon" aria-hidden="true">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 8a9 9 0 0 0-15.4-3M3.5 16a9 9 0 0 0 15.4 3"/><path d="M20.5 3v5h-5"/><path d="M3.5 21v-5h5"/></svg>
-                    </span>
-                    <div class="bbe-cal-headtext">
-                        <h3><?php esc_html_e('Import calendars (Airbnb / VRBO → Our Site)', 'bluebird-booking'); ?></h3>
-                        <p><?php esc_html_e('Paste the iCal export links from your listings. Dates reserved on those platforms will be blocked on this website automatically.', 'bluebird-booking'); ?></p>
-                    </div>
-                </div>
-
-                <div class="bbe-feeds" id="bbe-feeds">
-                    <?php
-                    if (empty($feeds)) {
-                        $feeds = array(array('id' => '', 'label' => '', 'url' => '', 'enabled' => 1));
-                    }
-                    foreach ($feeds as $i => $feed) :
-                        $fid   = isset($feed['id']) ? $feed['id'] : '';
-                        $fstat = ($fid && isset($state[$fid])) ? $state[$fid] : null;
-                        ?>
-                        <div class="bbe-feed-row">
-                            <span class="bbe-feed-handle dashicons dashicons-menu" aria-hidden="true"></span>
-
-                            <select name="bbe_feed_label[]" class="bbe-feed-label">
-                                <?php
-                                $known   = array('Airbnb', 'VRBO', 'Booking.com');
-                                $current = isset($feed['label']) ? $feed['label'] : '';
-                                foreach ($known as $option) :
-                                    ?>
-                                    <option value="<?php echo esc_attr($option); ?>" <?php selected($current, $option); ?>><?php echo esc_html($option); ?></option>
-                                <?php endforeach; ?>
-                                <option value="<?php echo esc_attr($current); ?>" <?php selected(!in_array($current, $known, true) && $current !== '', true); ?>>
-                                    <?php echo $current !== '' && !in_array($current, $known, true) ? esc_html($current) : esc_html__('Other', 'bluebird-booking'); ?>
-                                </option>
-                            </select>
-
-                            <input type="hidden" name="bbe_feed_id[]" value="<?php echo esc_attr($fid); ?>">
-
-                            <input type="url" name="bbe_feed_url[]" class="bbe-feed-url"
-                                   value="<?php echo esc_attr($feed['url']); ?>"
-                                   placeholder="https://www.airbnb.com/calendar/ical/….ics">
-
-                            <label class="bbe-feed-toggle">
-                                <input type="checkbox" name="bbe_feed_enabled[<?php echo (int) $i; ?>]" value="1" <?php checked(!empty($feed['enabled'])); ?>>
-                                <span><?php esc_html_e('Active', 'bluebird-booking'); ?></span>
-                            </label>
-
-                            <?php if ($property) : ?>
-                                <button type="button" class="bbe-btn bbe-btn-outline bbe-sync-now" data-property="<?php echo esc_attr($property->id); ?>">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 8a9 9 0 0 0-15.4-3M3.5 16a9 9 0 0 0 15.4 3"/><path d="M20.5 3v5h-5"/><path d="M3.5 21v-5h5"/></svg>
-                                    <?php esc_html_e('Sync now', 'bluebird-booking'); ?>
-                                </button>
-                            <?php endif; ?>
-
-                            <button type="button" class="bbe-btn bbe-btn-danger bbe-feed-remove">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
-                                <?php esc_html_e('Remove', 'bluebird-booking'); ?>
-                            </button>
-
-                            <?php if ($fstat) : ?>
-                                <div class="bbe-feed-status">
-                                    <?php if (!empty($fstat['last_error'])) : ?>
-                                        <span class="bbe-badge bbe-badge-error"><?php esc_html_e('Error', 'bluebird-booking'); ?></span>
-                                        <span class="bbe-feed-msg"><?php echo esc_html($fstat['last_error']); ?></span>
-                                    <?php else : ?>
-                                        <span class="bbe-badge bbe-badge-ok"><?php esc_html_e('Synced', 'bluebird-booking'); ?></span>
-                                    <?php endif; ?>
-                                    <?php if (!empty($fstat['last_sync'])) : ?>
-                                        <span class="bbe-feed-msg">
-                                            <?php
-                                            printf(
-                                                /* translators: 1: time ago, 2: number of events */
-                                                esc_html__('%1$s ago · %2$d events', 'bluebird-booking'),
-                                                esc_html(human_time_diff(strtotime($fstat['last_sync']), current_time('timestamp'))),
-                                                intval(isset($fstat['count']) ? $fstat['count'] : 0)
-                                            );
-                                            ?>
-                                        </span>
-                                    <?php endif; ?>
-                                </div>
-                            <?php endif; ?>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-
-                <div class="bbe-cal-actions">
-                    <button type="button" class="bbe-btn bbe-btn-primary" id="bbe-add-feed">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                        <?php esc_html_e('Add calendar', 'bluebird-booking'); ?>
-                    </button>
-
-                    <?php if ($property) : ?>
-                        <button type="button" class="bbe-btn bbe-btn-outline bbe-purge-imported" data-property="<?php echo esc_attr($property->id); ?>">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg>
-                            <?php esc_html_e('Remove imported dates', 'bluebird-booking'); ?>
-                        </button>
-                    <?php endif; ?>
-
-                    <span class="bbe-sync-result" role="status" aria-live="polite"></span>
-                </div>
-            </div>
-        </div>
-        <?php
-    }
-
-    /**
      * Gallery attachment IDs for a suite post.
      */
     private function get_gallery_ids($post_id) {
@@ -536,18 +386,16 @@ class BBE_CPT {
         }
 
         // Ensure the property record exists.
-        $property_id = $this->plugin->properties->sync_from_post($post_id, $post->post_title);
+        $property_id = $this->plugin->properties->save_from_post($post_id, $post->post_title);
 
         // Bookable config. Only fields that were actually posted are updated,
         // so a partial save (or a future editor change) can never silently
         // reset a suite's minimum stay or capacity.
         // Every suite is bookable. There is no per-suite switch: a date is
-        // unavailable only because of a booking, a manual block or an imported
-        // calendar event.
+        // unavailable only because of a booking or a blocked date.
         $config = array(
             'name'       => $post->post_title,
             'sort_order' => intval($post->menu_order),
-            'enabled'    => 1,
         );
 
         if (isset($_POST['bbe_bedrooms'])) {
@@ -567,105 +415,10 @@ class BBE_CPT {
         }
 
         $this->plugin->properties->update($property_id, $config);
-
-        // Feeds.
-        $this->save_feeds($post_id);
     }
 
     /**
-     * Save the feed rows from the editor.
-     */
-    private function save_feeds($post_id) {
-        if (!isset($_POST['bbe_feed_url'])) {
-            return;
-        }
-
-        $labels  = isset($_POST['bbe_feed_label']) ? (array) wp_unslash($_POST['bbe_feed_label']) : array();
-        $urls    = (array) wp_unslash($_POST['bbe_feed_url']);
-        $ids     = isset($_POST['bbe_feed_id']) ? (array) wp_unslash($_POST['bbe_feed_id']) : array();
-        $enabled = isset($_POST['bbe_feed_enabled']) ? (array) wp_unslash($_POST['bbe_feed_enabled']) : array();
-
-        $state   = $this->get_feed_state($post_id);
-        $feeds   = array();
-
-        foreach ($urls as $i => $url) {
-            $url = trim(sanitize_text_field($url));
-            if ($url === '') {
-                continue;
-            }
-
-            // Enabled checkboxes are indexed by row, so a checked box sets
-            // that index only.
-            $is_enabled = !empty($enabled[$i]) ? 1 : 0;
-
-            $feed = array(
-                'id'      => isset($ids[$i]) && $ids[$i] !== '' ? sanitize_key($ids[$i]) : substr(md5($post_id . '|' . $url), 0, 10),
-                'label'   => isset($labels[$i]) ? sanitize_text_field($labels[$i]) : '',
-                'url'     => esc_url_raw($url),
-                'enabled' => $is_enabled,
-            );
-
-            if ($feed['label'] === '') {
-                $feed['label'] = $this->guess_label($feed['url']);
-            }
-
-            $feeds[] = $feed;
-        }
-
-        // Keep only state for feeds that still exist.
-        $keep = wp_list_pluck($feeds, 'id');
-        $state = array_intersect_key($state, array_flip($keep));
-
-        update_post_meta($post_id, self::META_FEEDS, $feeds);
-        update_post_meta($post_id, self::META_STATE, $state);
-    }
-
-    /**
-     * Guess a friendly label from a feed URL.
-     */
-    public function guess_label($url) {
-        if (stripos($url, 'airbnb') !== false) {
-            return 'Airbnb';
-        }
-        if (stripos($url, 'vrbo') !== false || stripos($url, 'homeaway') !== false) {
-            return 'VRBO';
-        }
-        if (stripos($url, 'booking.com') !== false) {
-            return 'Booking.com';
-        }
-
-        return __('Calendar', 'bluebird-booking');
-    }
-
-    /**
-     * Feeds for a suite post.
-     */
-    public function get_feeds($post_id) {
-        $feeds = get_post_meta($post_id, self::META_FEEDS, true);
-
-        return is_array($feeds) ? $feeds : array();
-    }
-
-    /**
-     * Feed sync state for a suite post.
-     */
-    public function get_feed_state($post_id) {
-        $state = get_post_meta($post_id, self::META_STATE, true);
-
-        return is_array($state) ? $state : array();
-    }
-
-    /**
-     * Update one feed's sync state.
-     */
-    public function set_feed_state($post_id, $feed_id, $data) {
-        $state = $this->get_feed_state($post_id);
-        $state[$feed_id] = $data;
-        update_post_meta($post_id, self::META_STATE, $state);
-    }
-
-    /**
-     * Remove imported data when a suite post is deleted for good.
+     * Remove a suite’s bookable records when the suite is deleted for good.
      */
     public function delete_suite_data($post_id) {
         if (get_post_type($post_id) !== BBE_POST_TYPE) {
@@ -674,72 +427,6 @@ class BBE_CPT {
         $property = $this->plugin->properties->get_by_post_id($post_id);
         if ($property) {
             $this->plugin->properties->delete($property->id);
-        }
-    }
-
-    /**
-     * Admin list columns.
-     */
-    public function admin_columns($columns) {
-        $new = array();
-        foreach ($columns as $key => $label) {
-            $new[$key] = $label;
-            if ($key === 'title') {
-                $new['bbe_sync'] = __('Calendar sync', 'bluebird-booking');
-            }
-        }
-        return $new;
-    }
-
-    /**
-     * Admin list column content.
-     */
-    public function admin_column_content($column, $post_id) {
-        if ($column !== 'bbe_sync') {
-            return;
-        }
-
-        $property = $this->plugin->properties->get_by_post_id($post_id);
-        if (!$property) {
-            echo '<span class="bbe-badge">' . esc_html__('Not configured', 'bluebird-booking') . '</span>';
-            return;
-        }
-
-        $feeds = $this->get_feeds($post_id);
-        $count = count($feeds);
-
-        if ($count === 0) {
-            echo '<span class="bbe-badge">' . esc_html__('No calendars', 'bluebird-booking') . '</span>';
-            return;
-        }
-
-        $state  = $this->get_feed_state($post_id);
-        $errors = 0;
-        foreach ($state as $row) {
-            if (!empty($row['last_error'])) {
-                $errors++;
-            }
-        }
-
-        if ($errors) {
-            printf(
-                '<span class="bbe-badge bbe-badge-error">%s</span>',
-                esc_html(sprintf(
-                    /* translators: 1: errors, 2: feeds */
-                    _n('%1$d error / %2$d calendar', '%1$d errors / %2$d calendars', $errors, 'bluebird-booking'),
-                    $errors,
-                    $count
-                ))
-            );
-        } else {
-            printf(
-                '<span class="bbe-badge bbe-badge-ok">%s</span>',
-                esc_html(sprintf(
-                    /* translators: %d: number of calendars */
-                    _n('%d calendar syncing', '%d calendars syncing', $count, 'bluebird-booking'),
-                    $count
-                ))
-            );
         }
     }
 

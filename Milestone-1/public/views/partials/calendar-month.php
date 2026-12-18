@@ -89,11 +89,6 @@ $today          = current_time('Y-m-d');
                     break;
                 case 'blocked':
                     $classes[] = 'is-blocked';
-
-                    // Imported ranges are labelled separately in the legend.
-                    if (!empty($info['source']) && strpos($info['source'], 'ical:') === 0) {
-                        $classes[] = 'is-synced';
-                    }
                     break;
                 case 'available':
                 default:

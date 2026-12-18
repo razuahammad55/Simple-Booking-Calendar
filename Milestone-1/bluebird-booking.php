@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
- * Description: Suite reservations for Bluebird Estate with two-way Airbnb and VRBO calendar sync.
+ * Description: Suite reservations and booking requests for Bluebird Estate.
  * Version: 1.5.1
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
@@ -38,7 +38,6 @@ define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Core constants.
 define('BBE_VERSION', '1.5.1');
-define('BBE_DB_VERSION', '1.1.0');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -62,9 +61,6 @@ require_once BBE_PLUGIN_DIR . 'includes/class-bbe-deactivator.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-database.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-properties.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-cpt.php';
-require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-parser.php';
-require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-feed.php';
-require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-sync.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-bookings.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-availability.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-notifications.php';
@@ -90,12 +86,6 @@ final class Bluebird_Booking {
 
     /** @var BBE_CPT */
     public $cpt;
-
-    /** @var BBE_Ical_Feed */
-    public $ical_feed;
-
-    /** @var BBE_Ical_Sync */
-    public $ical_sync;
 
     /** @var BBE_Bookings */
     public $bookings;
@@ -141,19 +131,7 @@ final class Bluebird_Booking {
         register_deactivation_hook(BBE_PLUGIN_FILE, array('BBE_Deactivator', 'deactivate'));
 
         add_action('plugins_loaded', array($this, 'load_textdomain'));
-        add_action('plugins_loaded', array($this, 'maybe_upgrade'));
         add_action('init', array($this, 'register_ajax_handlers'));
-    }
-
-    /**
-     * Run schema upgrades when the plugin files change but the DB is old.
-     */
-    public function maybe_upgrade() {
-        $installed = get_option('bbe_db_version');
-        if (BBE_DB_VERSION !== $installed) {
-            BBE_Activator::activate();
-            update_option('bbe_db_version', BBE_DB_VERSION);
-        }
     }
 
     /**
@@ -162,23 +140,17 @@ final class Bluebird_Booking {
      * All classes are always instantiated:
      * - AJAX requests go through wp-admin/admin-ajax.php (is_admin() = true)
      *   but still need frontend AJAX handlers.
-     * - Cron runs also need the sync class on every request type.
      */
     private function load_classes() {
         $this->db          = new BBE_Database();
         $this->properties  = new BBE_Properties($this);
         $this->cpt         = new BBE_CPT($this);
-        $this->ical_feed   = new BBE_Ical_Feed($this);
-        $this->ical_sync   = new BBE_Ical_Sync($this);
         $this->bookings    = new BBE_Bookings($this);
         $this->availability = new BBE_Availability($this);
         $this->notifications = new BBE_Notifications($this);
         $this->settings    = new BBE_Settings($this);
         $this->frontend    = new BBE_Frontend($this);
         $this->admin       = new BBE_Admin($this);
-
-        // Feed endpoint must be reachable on every request (front + admin).
-        $this->ical_feed->init();
     }
 
     /**
@@ -207,10 +179,6 @@ final class Bluebird_Booking {
         add_action('wp_ajax_bbe_update_booking_status', array($this->admin, 'ajax_update_booking_status'));
         add_action('wp_ajax_bbe_delete_booking', array($this->admin, 'ajax_delete_booking'));
         add_action('wp_ajax_bbe_get_booking_details', array($this->admin, 'ajax_get_booking_details'));
-        add_action('wp_ajax_bbe_sync_now', array($this->admin, 'ajax_sync_now'));
-        add_action('wp_ajax_bbe_test_sync', array($this->admin, 'ajax_test_sync'));
-        add_action('wp_ajax_bbe_purge_imported', array($this->admin, 'ajax_purge_imported'));
-        add_action('wp_ajax_bbe_regenerate_token', array($this->admin, 'ajax_regenerate_token'));
         add_action('wp_ajax_bbe_create_booking', array($this->admin, 'ajax_create_booking'));
     }
 }

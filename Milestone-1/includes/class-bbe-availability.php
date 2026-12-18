@@ -3,7 +3,7 @@
  * Availability engine.
  *
  * Single source of truth for "is this property free on these dates?".
- * Bookings, manual blocks and imported iCal events all resolve here.
+ * Bookings and blocked dates all resolve here.
  *
  * @package Bluebird_Booking
  */
@@ -30,8 +30,8 @@ class BBE_Availability {
      * check_out does not collide either.
      *
      * Walking the nights instead of relying on one SQL predicate means an
-     * exotic row (a zero-night booking, a backwards range, a corrupt feed
-     * entry) can never quietly open a hole in the calendar.
+     * exotic row (a zero-night booking or backwards range) can never quietly
+     * open a hole in the calendar.
      *
      * @param int|object $property   Property ID or row.
      * @param string     $check_in   Y-m-d.
@@ -112,7 +112,9 @@ class BBE_Availability {
                     'type'  => 'block',
                     'start' => $block->start_date,
                     'end'   => $block->end_date,
-                    'label' => $this->describe_source($block->source, isset($block->reason) ? $block->reason : ''),
+                    'label' => isset($block->reason) && $block->reason !== ''
+                        ? $block->reason
+                        : __('Blocked by owner', 'bluebird-booking'),
                 );
             }
         }
@@ -156,17 +158,6 @@ class BBE_Availability {
     }
 
     /**
-     * Human label for a blocked-date source.
-     */
-    public function describe_source($source, $reason = '') {
-        if (strpos($source, 'ical:') === 0) {
-            return $reason !== '' ? $reason : __('External calendar', 'bluebird-booking');
-        }
-
-        return $reason !== '' ? $reason : __('Blocked by owner', 'bluebird-booking');
-    }
-
-    /**
      * Month availability map for a property.
      *
      * Statuses: available | past | blocked | pending | approved
@@ -201,7 +192,7 @@ class BBE_Availability {
         $bookings = $this->plugin->db->get_bookings_in_range($range_start, $range_end, $property_id);
         $blocked  = $this->plugin->db->get_blocked_dates($range_start, $range_end, $property_id);
 
-        // Pending requests do not occupy nights, so they are filtered out here.
+        // Rejected and cancelled requests do not occupy nights.
         $non_blocking = $this->plugin->db->non_blocking_statuses();
 
         // With turnover allowed a stay occupies [check_in, check_out), which
@@ -227,7 +218,6 @@ class BBE_Availability {
                 'status'     => 'available',
                 'booking_id' => null,
                 'block_id'   => null,
-                'source'     => '',
                 'label'      => '',
             );
 
@@ -266,7 +256,6 @@ class BBE_Availability {
                 $availability[$date]['available'] = false;
                 $availability[$date]['status']    = 'blocked';
                 $availability[$date]['block_id']  = $block->id;
-                $availability[$date]['source']    = $block->source;
                 $availability[$date]['label']     = $block->reason;
                 break;
             }

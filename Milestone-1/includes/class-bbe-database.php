@@ -331,22 +331,6 @@ class BBE_Database {
     }
 
     /**
-     * Manual (non-imported) blocks for a property.
-     */
-    public function get_manual_blocks($property_id) {
-        global $wpdb;
-
-        return $wpdb->get_results(
-            $wpdb->prepare(
-                "SELECT * FROM {$this->blocked_table}
-                 WHERE property_id = %d AND source = 'manual'
-                 ORDER BY start_date ASC",
-                intval($property_id)
-            )
-        );
-    }
-
-    /**
      * Insert a blocked date.
      */
     public function insert_blocked_date($data) {
@@ -359,10 +343,8 @@ class BBE_Database {
                 'start_date'   => sanitize_text_field($data['start_date']),
                 'end_date'     => sanitize_text_field($data['end_date']),
                 'reason'       => sanitize_textarea_field($data['reason']),
-                'source'       => !empty($data['source']) ? sanitize_key($data['source']) : 'manual',
-                'external_uid' => isset($data['external_uid']) ? sanitize_text_field($data['external_uid']) : '',
             ),
-            array('%d', '%s', '%s', '%s', '%s', '%s')
+            array('%d', '%s', '%s', '%s')
         );
 
         return $result ? $wpdb->insert_id : false;
@@ -375,17 +357,6 @@ class BBE_Database {
         global $wpdb;
 
         return $wpdb->delete($this->blocked_table, array('id' => intval($blocked_id)), array('%d'));
-    }
-
-    /**
-     * Get a single blocked date.
-     */
-    public function get_blocked_date($blocked_id) {
-        global $wpdb;
-
-        return $wpdb->get_row(
-            $wpdb->prepare("SELECT * FROM {$this->blocked_table} WHERE id = %d", intval($blocked_id))
-        );
     }
 
     /**
@@ -409,39 +380,6 @@ class BBE_Database {
         $sql .= ' ORDER BY check_in ASC';
 
         return $wpdb->get_results($wpdb->prepare($sql, $values));
-    }
-
-    /**
-     * Bookings that belong in the outbound feed.
-     *
-     * @param int    $property_id Property.
-     * @param string $statuses    Comma separated statuses ('approved' or 'approved,pending').
-     */
-    public function get_exportable_bookings($property_id, $statuses) {
-        global $wpdb;
-
-        $map = array(
-            'approved'         => array('approved'),
-            'approved_pending' => array('approved', 'pending'),
-            'pending'          => array('pending'),
-        );
-
-        $list = isset($map[$statuses]) ? $map[$statuses] : array('approved');
-        $in   = implode(',', array_fill(0, count($list), '%s'));
-
-        $values   = array_merge(array(intval($property_id)), $list);
-        $values[] = current_time('Y-m-d');
-
-        return $wpdb->get_results(
-            $wpdb->prepare(
-                "SELECT * FROM {$this->bookings_table}
-                 WHERE property_id = %d
-                 AND status IN ($in)
-                 AND check_out >= %s
-                 ORDER BY check_in ASC",
-                $values
-            )
-        );
     }
 
     /**

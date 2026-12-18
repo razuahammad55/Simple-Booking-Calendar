@@ -284,14 +284,14 @@ class BBE_Frontend {
         }
 
         if (!$property && $atts['suite'] === '' && $atts['selector'] !== '0') {
-            // No suite on this page: fall back to the only enabled suite.
-            $all = $this->plugin->properties->get_all(true);
+            // No suite on this page: fall back to the only suite.
+            $all = $this->plugin->properties->get_all();
             if (count($all) === 1) {
                 $property = $all[0];
             }
         }
 
-        $all_suites = $this->plugin->properties->get_all(true);
+        $all_suites = $this->plugin->properties->get_all();
         $show_selector = ($property === null && count($all_suites) > 1);
 
         $year  = intval(current_time('Y'));

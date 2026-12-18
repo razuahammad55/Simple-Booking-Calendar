@@ -15,7 +15,7 @@
     /* Brand */
     --bbe-accent: #2c3b91;
     --bbe-accent-ink: #1f2a6d;
-    --bbe-accent-soft: #b9d3ea;   /* booked / synced: very light blue */
+    --bbe-accent-soft: #b9d3ea;   /* booked / blocked: very light blue */
     --bbe-booked-ink: #2b4a86;    /* booked text: dark blue */
     --bbe-accent-wash: #eef2fb;   /* summary background */
     --bbe-yellow: #fef3d7;
@@ -333,7 +333,7 @@
     background: var(--bbe-accent);
 }
 
-/* Booked / Synced: very light blue */
+/* Booked / blocked: very light blue */
 .bbe-booking .bbe-dot-booked {
     background: var(--bbe-accent-soft);
 }
@@ -435,10 +435,9 @@
     outline-offset: 2px;
 }
 
-/* Booked / synced: pale blue fill, no border, struck through */
+/* Booked / blocked: pale blue fill, no border, struck through */
 .bbe-booking .bbe-cal-cell.is-booked .bbe-day,
-.bbe-booking .bbe-cal-cell.is-blocked .bbe-day,
-.bbe-booking .bbe-cal-cell.is-synced .bbe-day {
+.bbe-booking .bbe-cal-cell.is-blocked .bbe-day {
     position: relative;
     background: var(--bbe-accent-soft);
     color: var(--bbe-booked-ink);
@@ -478,7 +477,6 @@
 /* Not clickable: never offer a pointer */
 .bbe-booking .bbe-cal-cell.is-booked,
 .bbe-booking .bbe-cal-cell.is-blocked,
-.bbe-booking .bbe-cal-cell.is-synced,
 .bbe-booking .bbe-cal-cell.is-past,
 .bbe-booking .bbe-cal-cell.is-placeholder {
     cursor: not-allowed;

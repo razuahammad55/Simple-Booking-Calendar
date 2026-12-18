@@ -40,7 +40,7 @@ class BBE_Admin {
         add_submenu_page('bbe-bookings', __('Blocked Dates', 'bluebird-booking'), __('Blocked Dates', 'bluebird-booking'), 'manage_options', 'bbe-blocked', array($this, 'render_blocked_page'));
 
         // The Suites CPT already appears from registration; add Settings last.
-        add_submenu_page('bbe-bookings', __('Sync & Settings', 'bluebird-booking'), __('Sync & Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
+        add_submenu_page('bbe-bookings', __('Settings', 'bluebird-booking'), __('Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
     }
 
     /**
@@ -77,12 +77,8 @@ class BBE_Admin {
                 'confirmCancel'   => __('Cancel this booking?', 'bluebird-booking'),
                 'confirmDelete'   => __('Delete this booking permanently? This cannot be undone.', 'bluebird-booking'),
                 'confirmUnblock'  => __('Remove this blocked range?', 'bluebird-booking'),
-                'confirmPurge'    => __('Delete every date imported from external calendars for this suite? Manual blocks and bookings are kept. Dates will be re-imported on the next sync.', 'bluebird-booking'),
-                'confirmToken'    => __('Generate a new export URL? The old URL will stop working immediately and must be replaced in Airbnb and VRBO.', 'bluebird-booking'),
                 'saving'          => __('Saving…', 'bluebird-booking'),
-                'syncing'         => __('Syncing…', 'bluebird-booking'),
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
-                'copied'          => __('Copied', 'bluebird-booking'),
                 'addImages'       => __('Add Images', 'bluebird-booking'),
                 'useImages'       => __('Use these images', 'bluebird-booking'),
                 'removeImage'     => __('Remove image', 'bluebird-booking'),
@@ -258,7 +254,6 @@ class BBE_Admin {
             'start_date'  => $start_date,
             'end_date'    => $end_date,
             'reason'      => $reason,
-            'source'      => 'manual',
         ));
 
         if (!$id) {
@@ -283,14 +278,6 @@ class BBE_Admin {
 
         if (!$block_id) {
             wp_send_json_error(array('message' => __('Invalid block.', 'bluebird-booking')));
-        }
-
-        $block = $this->plugin->db->get_blocked_date($block_id);
-
-        if ($block && strpos($block->source, 'ical:') === 0) {
-            wp_send_json_error(array(
-                'message' => __('This range came from an external calendar and will be re-imported on the next sync. Remove it from Airbnb/VRBO, or use “Remove imported dates”.', 'bluebird-booking'),
-            ));
         }
 
         $this->plugin->db->delete_blocked_date($block_id);
@@ -358,157 +345,6 @@ class BBE_Admin {
         $html = ob_get_clean();
 
         wp_send_json_success(array('html' => $html));
-    }
-
-    /**
-     * AJAX: manual sync.
-     */
-    /**
-     * AJAX: check whether background sync can actually run here.
-     */
-    public function ajax_test_sync() {
-        $this->ajax_guard();
-
-        $sync      = $this->plugin->ical_sync;
-
-        // Re-probe on demand: a host change or PHP upgrade can add the ability
-        // to start a process, and the owner should not have to activate the
-        // plugin again to take advantage of it.
-        $sync->auto_transport(true);
-
-        $diagnosis = $sync->diagnose();
-        $loopback  = $sync->test_loopback();
-        $switched  = false;
-
-        // Visitor-triggered is the default, so a blocked background request is
-        // expected and harmless. Only mention it if the site has deliberately
-        // chosen the background-request path.
-        if ($sync->transport() === 'cli') {
-            $loopback['ok']      = true;
-            $loopback['message'] = __('Refresh runs in a separate PHP process, so neither visitors nor your firewall are involved.', 'bluebird-booking');
-        } elseif ($sync->transport() === 'inline') {
-            $loopback['ok']      = true;
-            $loopback['message'] = __('Automatic refresh runs after each page load, so it does not need background requests. A blocked background request does not affect it.', 'bluebird-booking');
-        } elseif (empty($loopback['ok']) && !empty($loopback['blocked'])) {
-            $sync->set_transport('inline');
-            $switched = true;
-            $loopback['message'] .= ' ' . __('Automatic refresh will now run after page loads instead. No further action is needed.', 'bluebird-booking');
-        }
-
-        wp_send_json_success(array(
-            'state'     => $diagnosis['state'],
-            'message'   => $diagnosis['message'],
-            'fix'       => $diagnosis['fix'],
-            'loopback'  => $loopback,
-            'transport' => $sync->transport(),
-            'switched'  => $switched,
-        ));
-    }
-
-    public function ajax_sync_now() {
-        $this->ajax_guard();
-
-        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
-        $property    = $this->plugin->properties->get($property_id);
-
-        if (!$property) {
-            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
-        }
-
-        $feeds = $this->plugin->cpt->get_feeds($property->post_id);
-
-        if (empty($feeds)) {
-            wp_send_json_error(array('message' => __('No calendars are connected to this suite yet.', 'bluebird-booking')));
-        }
-
-        // One shared path with the automatic sync, so the Active switch means
-        // the same thing whether a person pressed the button or a timer did.
-        $summary = $this->plugin->ical_sync->sync_suite($property->id);
-
-        if ($summary['feeds'] === 0) {
-            wp_send_json_error(array('message' => __('No active calendars on this suite. Tick “Active” next to a calendar to sync it.', 'bluebird-booking')));
-        }
-
-        $imported = $summary['imported'];
-        $removed  = $summary['removed'];
-        $errors   = array();
-
-        if ($summary['errors'] > 0) {
-            $state = $this->plugin->cpt->get_feed_state($property->post_id);
-            foreach ($feeds as $feed) {
-                $fid = isset($feed['id']) ? $feed['id'] : '';
-                if ($fid && !empty($state[$fid]['last_error'])) {
-                    $errors[] = $feed['label'] . ': ' . $state[$fid]['last_error'];
-                }
-            }
-        }
-
-        if (!empty($errors)) {
-            wp_send_json_error(array(
-                'message' => implode(' | ', $errors),
-                'imported' => $imported,
-                'removed'  => $removed,
-            ));
-        }
-
-        wp_send_json_success(array(
-            'message' => sprintf(
-                /* translators: 1: updated events, 2: removed events */
-                __('Sync complete. %1$d dates updated, %2$d released.', 'bluebird-booking'),
-                $imported,
-                $removed
-            ),
-            'imported' => $imported,
-            'removed'  => $removed,
-        ));
-    }
-
-    /**
-     * AJAX: remove imported dates for a suite.
-     */
-    public function ajax_purge_imported() {
-        $this->ajax_guard();
-
-        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
-        $property    = $this->plugin->properties->get($property_id);
-
-        if (!$property) {
-            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
-        }
-
-        $removed = $this->plugin->ical_sync->purge_imported($property->id);
-
-        wp_send_json_success(array(
-            'message' => sprintf(
-                /* translators: %d: number of ranges */
-                _n('%d imported range removed.', '%d imported ranges removed.', $removed, 'bluebird-booking'),
-                $removed
-            ),
-            'removed' => $removed,
-        ));
-    }
-
-    /**
-     * AJAX: rotate export token.
-     */
-    public function ajax_regenerate_token() {
-        $this->ajax_guard();
-
-        $property_id = isset($_POST['property']) ? intval($_POST['property']) : 0;
-        $property    = $this->plugin->properties->get($property_id);
-
-        if (!$property) {
-            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
-        }
-
-        $token = $this->plugin->properties->regenerate_token($property->id);
-        $fresh = $this->plugin->properties->get($property->id);
-
-        wp_send_json_success(array(
-            'message' => __('New export URL generated.', 'bluebird-booking'),
-            'url'     => $this->plugin->properties->get_export_url($fresh),
-            'token'   => $token,
-        ));
     }
 
     /**

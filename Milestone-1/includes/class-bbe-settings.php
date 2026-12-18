@@ -62,12 +62,6 @@ class BBE_Settings {
             'subject_guest_approved'   => __('Your stay is confirmed – {reference}', 'bluebird-booking'),
             'subject_guest_rejected'   => __('Your booking request – {reference}', 'bluebird-booking'),
             'subject_guest_cancelled'  => __('Your reservation was cancelled – {reference}', 'bluebird-booking'),
-            'ical_export_enabled'      => 1,
-            'ical_sync_enabled'        => 1,
-            'ical_sync_interval'       => 30,
-            'ical_export_statuses'     => 'approved',
-            'ical_horizon_months'      => 24,
-            'ical_test_mode'           => 0,
         );
     }
 
@@ -76,9 +70,9 @@ class BBE_Settings {
      */
     public function save_settings($input) {
         $defaults  = $this->defaults();
-        $sanitized = array();
         $existing  = get_option('bbe_settings', array());
         $existing  = is_array($existing) ? $existing : array();
+        $sanitized = array();
 
         foreach ($defaults as $key => $default_value) {
             if (!isset($input[$key])) {
@@ -86,9 +80,8 @@ class BBE_Settings {
                 if (in_array($key, $this->checkbox_keys(), true)) {
                     $sanitized[$key] = 0;
                 } elseif (in_array($key, $this->hidden_keys(), true)) {
-                    // Not on the form any more. Keep whatever the site already
-                    // has instead of silently resetting it to the default, so
-                    // removing a field from the UI never changes behaviour.
+                    // Keep the configured advance window, which is not
+                    // exposed on the settings form.
                     $stored = isset($existing[$key]) ? $existing[$key] : $default_value;
                     $sanitized[$key] = $stored;
                 } else {
@@ -131,20 +124,8 @@ class BBE_Settings {
                     $sanitized[$key] = max(0, intval($value));
                     break;
 
-                case 'ical_sync_interval':
-                    $sanitized[$key] = max(5, min(720, intval($value)));
-                    break;
-
-                case 'ical_horizon_months':
-                    $sanitized[$key] = max(1, min(60, intval($value)));
-                    break;
-
                 case 'calendar_start_month':
                     $sanitized[$key] = in_array($value, array('current', 'next'), true) ? $value : 'current';
-                    break;
-
-                case 'ical_export_statuses':
-                    $sanitized[$key] = in_array($value, array('approved', 'approved_pending', 'pending'), true) ? $value : 'approved';
                     break;
 
                 case 'brand_accent':
@@ -200,9 +181,6 @@ class BBE_Settings {
             'enable_admin_notifications',
             'enable_guest_notifications',
             'enable_status_notifications',
-            'ical_export_enabled',
-            'ical_sync_enabled',
-            'ical_test_mode',
         );
     }
 
@@ -223,8 +201,6 @@ class BBE_Settings {
         }
 
         $settings = $this->get_all();
-        $health   = $this->plugin->ical_sync->get_health();
-        $props    = $this->plugin->properties->get_all();
 
         include BBE_PLUGIN_DIR . 'admin/views/settings.php';
     }
