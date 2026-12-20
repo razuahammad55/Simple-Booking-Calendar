@@ -63,7 +63,7 @@ class BBE_Admin {
         wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery'), BBE_VERSION . '.' . (file_exists($js_file) ? filemtime($js_file) : 0), true);
         wp_enqueue_style('wp-color-picker');
 
-        // The Room Details gallery uses the WordPress media modal.
+        // The Suite Details gallery uses the WordPress media modal.
         if ($is_suite) {
             wp_enqueue_media();
         }
