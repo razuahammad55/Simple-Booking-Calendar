@@ -980,6 +980,103 @@
     color: var(--bbe-ink-soft);
 }
 
+.bbe-booking .bbe-form-note-text {
+    min-width: 0;
+}
+
+.bbe-booking .bbe-payment-info-button {
+    all: unset;
+    box-sizing: border-box !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin: -3px 0;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 50%;
+    background: transparent !important;
+    color: var(--bbe-accent);
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.bbe-booking .bbe-payment-info-button:hover,
+.bbe-booking .bbe-payment-info-button:focus-visible {
+    color: var(--bbe-accent-ink);
+}
+
+.bbe-booking .bbe-payment-info-button:focus-visible {
+    outline: 2px solid var(--bbe-accent) !important;
+    outline-offset: 2px;
+}
+
+/* The tooltip is moved into this portal on initialization so it can escape
+   clipped or transformed page-builder containers. */
+.bbe-payment-tooltip-portal {
+    all: initial;
+    display: block;
+    width: 0;
+    height: 0;
+}
+
+.bbe-payment-tooltip-portal *,
+.bbe-payment-tooltip-portal *::before,
+.bbe-payment-tooltip-portal *::after {
+    box-sizing: border-box;
+}
+
+/* Transparent padding bridges the gap to the note for pointer users. */
+.bbe-booking .bbe-payment-tooltip,
+.bbe-payment-tooltip-portal .bbe-payment-tooltip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1000;
+    display: block;
+    width: min(340px, calc(100vw - 24px));
+    padding: 0 0 8px;
+    color: var(--bbe-ink);
+    text-align: left;
+}
+
+.bbe-booking .bbe-payment-tooltip.is-below,
+.bbe-payment-tooltip-portal .bbe-payment-tooltip.is-below {
+    padding: 8px 0 0;
+}
+
+.bbe-booking .bbe-payment-tooltip[hidden],
+.bbe-payment-tooltip-portal .bbe-payment-tooltip[hidden] {
+    display: none !important;
+}
+
+.bbe-booking .bbe-payment-tooltip-card,
+.bbe-payment-tooltip-portal .bbe-payment-tooltip-card {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 14px 16px;
+    border: 1px solid var(--bbe-line-strong);
+    border-radius: var(--bbe-radius-sm);
+    background: var(--bbe-bg);
+    box-shadow: 0 10px 28px rgba(26, 34, 51, .18);
+    font-family: var(--bbe-font);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-transform: none;
+}
+
+.bbe-booking .bbe-payment-tooltip-title,
+.bbe-payment-tooltip-portal .bbe-payment-tooltip-title {
+    display: block;
+    margin-bottom: 5px;
+    color: var(--bbe-accent);
+    font-weight: 700;
+}
+
 /* ============================================================== MESSAGES */
 
 .bbe-booking .bbe-result {

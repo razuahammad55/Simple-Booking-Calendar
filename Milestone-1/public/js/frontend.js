@@ -102,6 +102,7 @@
         this.fieldOut = root.querySelector('#bbe-field-out');
 
         this.bind();
+        this.bindPaymentTooltip();
         this.indexMonth();
         this.refreshSummary();
 
@@ -157,6 +158,193 @@
                 self.submit();
             });
         }
+    };
+
+    /**
+     * Payment information opens on hover, focus, or tap. A click pins it open
+     * until the next click, an outside click, or Escape; pointer users can
+     * move from the icon onto the tooltip without it disappearing.
+     */
+    Booking.prototype.bindPaymentTooltip = function () {
+        var note = this.root.querySelector('.bbe-form-note');
+        var button = note && note.querySelector('.bbe-payment-info-button');
+        var tooltip = note && note.querySelector('.bbe-payment-tooltip');
+        var card = tooltip && tooltip.querySelector('.bbe-payment-tooltip-card');
+        var form = note && note.closest('.bbe-request-form');
+
+        if (!note || !button || !tooltip || !card || !form) {
+            return;
+        }
+
+        // Page builders often transform or clip their sections. Moving the
+        // tooltip to the document body keeps fixed positioning viewport-based.
+        var portal = document.createElement('div');
+        var widgetStyle = window.getComputedStyle(this.root);
+        portal.className = 'bbe-payment-tooltip-portal';
+        ['--bbe-accent', '--bbe-ink', '--bbe-line-strong', '--bbe-radius-sm', '--bbe-bg', '--bbe-font'].forEach(function (name) {
+            portal.style.setProperty(name, widgetStyle.getPropertyValue(name));
+        });
+        portal.appendChild(tooltip);
+        document.body.appendChild(portal);
+
+        var pinned = false;
+        var hovering = false;
+        var touchingTooltip = false;
+        var tooltipPointerTimer = null;
+
+        function setOpen(open) {
+            tooltip.hidden = !open;
+            button.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (open) {
+                positionTooltip();
+            }
+        }
+
+        // Keep the card on-screen even if the icon is near a viewport edge.
+        // Fixed positioning also lets it escape the form's overflow clipping.
+        function positionTooltip() {
+            if (tooltip.hidden) {
+                return;
+            }
+
+            var viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+            var viewportHeight = window.innerHeight;
+            var anchor = button.getBoundingClientRect();
+            var margin = 8;
+
+            if (anchor.bottom <= 0 || anchor.top >= viewportHeight || anchor.right <= 0 || anchor.left >= viewportWidth) {
+                pinned = false;
+                hovering = false;
+                setOpen(false);
+                return;
+            }
+
+            var formBox = form.getBoundingClientRect();
+            var noteBox = note.getBoundingClientRect();
+            var scrollTop = card.scrollTop;
+            tooltip.style.width = Math.min(340, viewportWidth - 24, formBox.width) + 'px';
+            card.style.maxHeight = '';
+            tooltip.classList.remove('is-below');
+            var height = tooltip.getBoundingClientRect().height;
+            var above = Math.max(0, noteBox.top - margin);
+            var below = Math.max(0, viewportHeight - noteBox.bottom - margin);
+            var placeBelow = above < height && below > above;
+            var available = placeBelow ? below : above;
+
+            tooltip.classList.toggle('is-below', placeBelow);
+            card.style.maxHeight = Math.max(32, available - 8) + 'px';
+            card.scrollTop = scrollTop;
+            var box = tooltip.getBoundingClientRect();
+            var minLeft = Math.max(margin, formBox.left);
+            var maxLeft = Math.min(viewportWidth - box.width - margin, formBox.right - box.width);
+            if (maxLeft < minLeft) {
+                minLeft = margin;
+                maxLeft = Math.max(margin, viewportWidth - box.width - margin);
+            }
+            var left = Math.max(minLeft, Math.min(anchor.right - box.width, maxLeft));
+            var top = placeBelow ? noteBox.bottom : noteBox.top - box.height;
+
+            tooltip.style.left = left + 'px';
+            tooltip.style.top = Math.max(margin, top) + 'px';
+        }
+
+        function enter(event) {
+            if (event.pointerType === 'mouse') {
+                hovering = true;
+                setOpen(true);
+            }
+        }
+
+        function leave(event) {
+            if (event.pointerType !== 'mouse') {
+                return;
+            }
+            var related = event.relatedTarget;
+            if (related && related.nodeType && (note.contains(related) || tooltip.contains(related))) {
+                return;
+            }
+
+            hovering = false;
+            if (!pinned && document.activeElement !== button) {
+                setOpen(false);
+            }
+        }
+
+        button.addEventListener('pointerenter', enter);
+        tooltip.addEventListener('pointerenter', enter);
+        note.addEventListener('pointerleave', leave);
+        tooltip.addEventListener('pointerleave', leave);
+
+        tooltip.addEventListener('pointerdown', function () {
+            window.clearTimeout(tooltipPointerTimer);
+            touchingTooltip = true;
+        });
+        function releaseTooltipPointer() {
+            if (touchingTooltip) {
+                // Mobile browsers may blur the button after pointerup, just
+                // before dispatching the click to the tooltip content.
+                tooltipPointerTimer = window.setTimeout(function () {
+                    touchingTooltip = false;
+                }, 400);
+            }
+        }
+        document.addEventListener('pointerup', releaseTooltipPointer);
+        document.addEventListener('pointercancel', releaseTooltipPointer);
+        button.addEventListener('focus', function () {
+            setOpen(true);
+        });
+        button.addEventListener('blur', function () {
+            if (touchingTooltip) {
+                return;
+            }
+            pinned = false;
+            if (!hovering) {
+                setOpen(false);
+            }
+        });
+        button.addEventListener('click', function () {
+            pinned = !pinned;
+            setOpen(pinned);
+        });
+        button.addEventListener('keydown', function (event) {
+            if (tooltip.hidden || card.scrollHeight <= card.clientHeight) {
+                return;
+            }
+
+            var delta = {
+                ArrowDown: 40,
+                ArrowUp: -40,
+                PageDown: card.clientHeight,
+                PageUp: -card.clientHeight
+            }[event.key];
+            if (delta !== undefined) {
+                event.preventDefault();
+                card.scrollTop += delta;
+            }
+        });
+
+        document.addEventListener('click', function (event) {
+            if (!note.contains(event.target) && !tooltip.contains(event.target)) {
+                pinned = false;
+                hovering = false;
+                setOpen(false);
+            }
+            window.clearTimeout(tooltipPointerTimer);
+            touchingTooltip = false;
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !tooltip.hidden) {
+                pinned = false;
+                setOpen(false);
+            }
+        });
+        window.addEventListener('resize', positionTooltip);
+        window.addEventListener('scroll', function (event) {
+            // Scrolling inside the card should not reset its own scroll position.
+            if (!event.target || !event.target.nodeType || !tooltip.contains(event.target)) {
+                positionTooltip();
+            }
+        }, true);
     };
 
     /**
