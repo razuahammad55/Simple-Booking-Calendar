@@ -389,12 +389,41 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                         </svg>
                     </button>
 
+                    <?php $payment_help_id = wp_unique_id('bbe-payment-help-'); ?>
                     <p class="bbe-form-note">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M12 3l7 3v5.5c0 4.3-2.9 8.2-7 9.5-4.1-1.3-7-5.2-7-9.5V6z"/>
                             <path d="m9 12 2 2 4-4"/>
                         </svg>
-                        <?php esc_html_e('No payment is collected now. Your dates are secured once the owner approves.', 'bluebird-booking'); ?>
+                        <span class="bbe-form-note-text">
+                            <?php esc_html_e('No payment is collected now. Your dates are secured once the owner approves.', 'bluebird-booking'); ?>
+                            <span class="bbe-payment-info">
+                                <button type="button" class="bbe-payment-info-button"
+                                        aria-label="<?php esc_attr_e('Payment and approval information', 'bluebird-booking'); ?>"
+                                        aria-controls="<?php echo esc_attr($payment_help_id); ?>"
+                                        aria-describedby="<?php echo esc_attr($payment_help_id); ?>" aria-expanded="false">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="9"/>
+                                        <path d="M12 10.5v5M12 7.5h.01"/>
+                                    </svg>
+                                </button>
+                                <span id="<?php echo esc_attr($payment_help_id); ?>" class="bbe-payment-tooltip" role="tooltip" hidden>
+                                    <span class="bbe-payment-tooltip-card">
+                                        <strong class="bbe-payment-tooltip-title"><?php esc_html_e('Payment & Approval', 'bluebird-booking'); ?></strong>
+                                        <span>
+                                            <?php
+                                            printf(
+                                                /* translators: 1: Cash App, 2: Venmo. */
+                                                esc_html__('No payment is collected on this page. After you submit your reservation request, the owner will contact you directly to arrange payment via %1$s or %2$s. Once payment is received, the owner will approve your reservation and secure your dates.', 'bluebird-booking'),
+                                                '<strong>' . esc_html__('Cash App', 'bluebird-booking') . '</strong>',
+                                                '<strong>' . esc_html__('Venmo', 'bluebird-booking') . '</strong>'
+                                            );
+                                            ?>
+                                        </span>
+                                    </span>
+                                </span>
+                            </span>
+                        </span>
                     </p>
                 </form>
 
