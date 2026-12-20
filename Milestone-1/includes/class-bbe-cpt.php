@@ -17,9 +17,12 @@ class BBE_CPT {
     /** @var Bluebird_Booking */
     private $plugin;
 
-    const META_GALLERY   = '_bbe_gallery';
-    const META_AMENITIES = '_bbe_amenities';
-    const META_RATE      = '_bbe_nightly_rate';
+    const META_GALLERY    = '_bbe_gallery';
+    const META_AMENITIES  = '_bbe_amenities';
+    const META_BEDS       = '_bbe_beds';
+    const META_BATHROOMS  = '_bbe_bathrooms';
+    const META_SUITE_SIZE = '_bbe_suite_size_sqft';
+    const META_RATE       = '_bbe_nightly_rate';
 
     public function __construct($plugin) {
         $this->plugin = $plugin;
@@ -83,7 +86,7 @@ class BBE_CPT {
      */
     public function add_meta_boxes() {
         $boxes = array(
-            'bbe_suite_room'     => array(__('Room Details', 'bluebird-booking'), 'render_room_box', 'normal', 'high'),
+            'bbe_suite_room'     => array(__('Suite Details', 'bluebird-booking'), 'render_room_box', 'normal', 'high'),
             'bbe_suite_details'  => array(__('Booking Details', 'bluebird-booking'), 'render_details_box', 'normal', 'high'),
         );
 
@@ -127,7 +130,7 @@ class BBE_CPT {
     }
 
     /**
-     * Room Details: bedrooms, location and the gallery.
+     * Suite Details: rooms, size, amenities and the gallery.
      *
      * The gallery is the suite's attachment set; the featured image is kept for
      * themes that expect one, but the gallery is what the design shows.
@@ -135,10 +138,13 @@ class BBE_CPT {
     public function render_room_box($post) {
         wp_nonce_field('bbe_suite_save', 'bbe_details_nonce');
 
-        $property = $this->plugin->properties->get_by_post_id($post->ID);
-        $bedrooms = $property ? intval($property->bedrooms) : 0;
-        $location = $property ? (string) $property->location : '';
-        $gallery  = $this->get_gallery_ids($post->ID);
+        $property   = $this->plugin->properties->get_by_post_id($post->ID);
+        $bedrooms   = $property ? intval($property->bedrooms) : 0;
+        $beds       = get_post_meta($post->ID, self::META_BEDS, true);
+        $bathrooms  = get_post_meta($post->ID, self::META_BATHROOMS, true);
+        $suite_size = get_post_meta($post->ID, self::META_SUITE_SIZE, true);
+        $amenities  = get_post_meta($post->ID, self::META_AMENITIES, true);
+        $gallery    = $this->get_gallery_ids($post->ID);
         ?>
         <div class="bbe-mb bbe-mb-room">
             <div class="bbe-mb-grid">
@@ -151,11 +157,31 @@ class BBE_CPT {
                 </div>
 
                 <div class="bbe-mb-field">
-                    <label for="bbe_location"><?php esc_html_e('Location / Address', 'bluebird-booking'); ?></label>
-                    <input type="text" id="bbe_location" name="bbe_location" class="widefat"
-                           value="<?php echo esc_attr($location); ?>"
-                           placeholder="<?php esc_attr_e('123 Beachfront Drive, Miami, FL', 'bluebird-booking'); ?>">
-                    <p class="bbe-mb-help"><?php esc_html_e('Enter the property address or location.', 'bluebird-booking'); ?></p>
+                    <label for="bbe_beds"><?php esc_html_e('Number of Beds', 'bluebird-booking'); ?></label>
+                    <input type="number" id="bbe_beds" name="bbe_beds" min="0" step="1"
+                           class="widefat" value="<?php echo esc_attr($beds); ?>">
+                    <p class="bbe-mb-help"><?php esc_html_e('Enter the number of beds (whole numbers only).', 'bluebird-booking'); ?></p>
+                </div>
+
+                <div class="bbe-mb-field">
+                    <label for="bbe_bathrooms"><?php esc_html_e('Number of Bathrooms', 'bluebird-booking'); ?></label>
+                    <input type="number" id="bbe_bathrooms" name="bbe_bathrooms" min="0" step="any"
+                           class="widefat" value="<?php echo esc_attr($bathrooms); ?>">
+                    <p class="bbe-mb-help"><?php esc_html_e('Enter the number of bathrooms. Half bathrooms can be entered as 0.5.', 'bluebird-booking'); ?></p>
+                </div>
+
+                <div class="bbe-mb-field">
+                    <label for="bbe_suite_size"><?php esc_html_e('Suite Size (sq. ft.)', 'bluebird-booking'); ?></label>
+                    <input type="number" id="bbe_suite_size" name="bbe_suite_size" min="0" step="any"
+                           class="widefat" value="<?php echo esc_attr($suite_size); ?>">
+                    <p class="bbe-mb-help"><?php esc_html_e('Enter the suite size in square feet.', 'bluebird-booking'); ?></p>
+                </div>
+
+                <div class="bbe-mb-field bbe-mb-field-wide">
+                    <label for="bbe_amenities"><?php esc_html_e('Amenities', 'bluebird-booking'); ?></label>
+                    <textarea id="bbe_amenities" name="bbe_amenities" rows="3" class="widefat"
+                              placeholder="<?php esc_attr_e('Enter amenities, one per line…', 'bluebird-booking'); ?>"><?php echo esc_textarea($amenities); ?></textarea>
+                    <p class="bbe-mb-help"><?php esc_html_e('One per line.', 'bluebird-booking'); ?></p>
                 </div>
             </div>
 
@@ -192,7 +218,7 @@ class BBE_CPT {
     }
 
     /**
-     * Booking Details: rate, guests, minimum stay and amenities.
+     * Booking Details: rate, minimum stay and guests.
      */
     public function render_details_box($post) {
         wp_nonce_field('bbe_suite_save', 'bbe_suite_nonce');
@@ -203,7 +229,6 @@ class BBE_CPT {
         $rate       = get_post_meta($post->ID, self::META_RATE, true);
         $max_guests = $property ? intval($property->max_guests) : 5;
         $min_nights = $property ? intval($property->min_nights) : 1;
-        $amenities  = get_post_meta($post->ID, self::META_AMENITIES, true);
         $currency   = $this->plugin->settings->get('currency_symbol', '$');
         $is_publish = $post->post_status === 'publish';
         ?>
@@ -226,13 +251,6 @@ class BBE_CPT {
                 </div>
 
                 <div class="bbe-mb-field">
-                    <label for="bbe_max_guests"><?php esc_html_e('Maximum Guests', 'bluebird-booking'); ?></label>
-                    <input type="number" id="bbe_max_guests" name="bbe_max_guests" min="1" step="1"
-                           class="widefat" value="<?php echo esc_attr($max_guests); ?>">
-                    <p class="bbe-mb-help"><?php esc_html_e('How many guests the suite sleeps.', 'bluebird-booking'); ?></p>
-                </div>
-
-                <div class="bbe-mb-field">
                     <label for="bbe_min_nights"><?php esc_html_e('Minimum Nights', 'bluebird-booking'); ?></label>
                     <input type="number" id="bbe_min_nights" name="bbe_min_nights" min="1" step="1"
                            class="widefat" value="<?php echo esc_attr($min_nights); ?>">
@@ -240,10 +258,10 @@ class BBE_CPT {
                 </div>
 
                 <div class="bbe-mb-field">
-                    <label for="bbe_amenities"><?php esc_html_e('Amenities', 'bluebird-booking'); ?></label>
-                    <textarea id="bbe_amenities" name="bbe_amenities" rows="3" class="widefat"
-                              placeholder="<?php esc_attr_e('Enter amenities, one per line…', 'bluebird-booking'); ?>"><?php echo esc_textarea($amenities); ?></textarea>
-                    <p class="bbe-mb-help"><?php esc_html_e('One per line.', 'bluebird-booking'); ?></p>
+                    <label for="bbe_max_guests"><?php esc_html_e('Maximum Guests', 'bluebird-booking'); ?></label>
+                    <input type="number" id="bbe_max_guests" name="bbe_max_guests" min="1" step="1"
+                           class="widefat" value="<?php echo esc_attr($max_guests); ?>">
+                    <p class="bbe-mb-help"><?php esc_html_e('How many guests the suite sleeps.', 'bluebird-booking'); ?></p>
                 </div>
             </div>
 
@@ -342,6 +360,37 @@ class BBE_CPT {
     }
 
     /**
+     * Save an optional, non-negative numeric suite detail.
+     *
+     * Missing or invalid fields leave the existing value unchanged; an empty
+     * field clears it. Beds must be a whole number, while bathrooms and size
+     * can have decimal values.
+     */
+    private function save_optional_number($post_id, $field, $meta_key, $allow_decimal = false) {
+        if (!isset($_POST[$field]) || !is_scalar($_POST[$field])) {
+            return;
+        }
+
+        $value = trim((string) wp_unslash($_POST[$field]));
+        if ($value === '') {
+            delete_post_meta($post_id, $meta_key);
+            return;
+        }
+
+        $value = str_replace(',', '.', sanitize_text_field($value));
+        if (!is_numeric($value)) {
+            return;
+        }
+
+        $number = (float) $value;
+        if (!is_finite($number) || $number < 0 || (!$allow_decimal && floor($number) !== $number)) {
+            return;
+        }
+
+        update_post_meta($post_id, $meta_key, $value);
+    }
+
+    /**
      * Persist suite data.
      */
     public function save_suite($post_id, $post) {
@@ -379,6 +428,9 @@ class BBE_CPT {
         if (isset($_POST['bbe_amenities'])) {
             update_post_meta($post_id, self::META_AMENITIES, sanitize_textarea_field(wp_unslash($_POST['bbe_amenities'])));
         }
+        $this->save_optional_number($post_id, 'bbe_beds', self::META_BEDS);
+        $this->save_optional_number($post_id, 'bbe_bathrooms', self::META_BATHROOMS, true);
+        $this->save_optional_number($post_id, 'bbe_suite_size', self::META_SUITE_SIZE, true);
 
         if (isset($_POST['bbe_gallery'])) {
             $ids = array_filter(array_map('intval', explode(',', sanitize_text_field(wp_unslash($_POST['bbe_gallery'])))));
@@ -400,10 +452,6 @@ class BBE_CPT {
 
         if (isset($_POST['bbe_bedrooms'])) {
             $config['bedrooms'] = max(0, intval($_POST['bbe_bedrooms']));
-        }
-
-        if (isset($_POST['bbe_location'])) {
-            $config['location'] = sanitize_text_field(wp_unslash($_POST['bbe_location']));
         }
 
         if (isset($_POST['bbe_max_guests'])) {

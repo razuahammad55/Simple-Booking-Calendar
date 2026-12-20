@@ -215,10 +215,6 @@ class BBE_Properties {
             $fields['bedrooms'] = max(0, intval($data['bedrooms']));
             $format[] = '%d';
         }
-        if (isset($data['location'])) {
-            $fields['location'] = sanitize_text_field($data['location']);
-            $format[] = '%s';
-        }
         if (isset($data['sort_order'])) {
             $fields['sort_order'] = intval($data['sort_order']);
             $format[] = '%d';
