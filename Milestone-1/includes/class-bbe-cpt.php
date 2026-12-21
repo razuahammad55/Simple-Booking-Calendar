@@ -165,9 +165,9 @@ class BBE_CPT {
 
                 <div class="bbe-mb-field">
                     <label for="bbe_bathrooms"><?php esc_html_e('Number of Bathrooms', 'bluebird-booking'); ?></label>
-                    <input type="number" id="bbe_bathrooms" name="bbe_bathrooms" min="0" step="any"
+                    <input type="number" id="bbe_bathrooms" name="bbe_bathrooms" min="0" step="1"
                            class="widefat" value="<?php echo esc_attr($bathrooms); ?>">
-                    <p class="bbe-mb-help"><?php esc_html_e('Enter the number of bathrooms. Half bathrooms can be entered as 0.5.', 'bluebird-booking'); ?></p>
+                    <p class="bbe-mb-help"><?php esc_html_e('Enter the number of bathrooms (whole numbers only).', 'bluebird-booking'); ?></p>
                 </div>
 
                 <div class="bbe-mb-field">
@@ -363,8 +363,8 @@ class BBE_CPT {
      * Save an optional, non-negative numeric suite detail.
      *
      * Missing or invalid fields leave the existing value unchanged; an empty
-     * field clears it. Beds must be a whole number, while bathrooms and size
-     * can have decimal values.
+     * field clears it. Beds and bathrooms must be whole numbers, while suite
+     * size can have a decimal value.
      */
     private function save_optional_number($post_id, $field, $meta_key, $allow_decimal = false) {
         if (!isset($_POST[$field]) || !is_scalar($_POST[$field])) {
@@ -429,7 +429,7 @@ class BBE_CPT {
             update_post_meta($post_id, self::META_AMENITIES, sanitize_textarea_field(wp_unslash($_POST['bbe_amenities'])));
         }
         $this->save_optional_number($post_id, 'bbe_beds', self::META_BEDS);
-        $this->save_optional_number($post_id, 'bbe_bathrooms', self::META_BATHROOMS, true);
+        $this->save_optional_number($post_id, 'bbe_bathrooms', self::META_BATHROOMS);
         $this->save_optional_number($post_id, 'bbe_suite_size', self::META_SUITE_SIZE, true);
 
         if (isset($_POST['bbe_gallery'])) {
