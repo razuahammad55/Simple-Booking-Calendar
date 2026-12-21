@@ -222,7 +222,7 @@
             var formBox = form.getBoundingClientRect();
             var noteBox = note.getBoundingClientRect();
             var scrollTop = card.scrollTop;
-            tooltip.style.width = Math.min(340, viewportWidth - 24, formBox.width) + 'px';
+            tooltip.style.width = Math.min(380, viewportWidth - 24, formBox.width) + 'px';
             card.style.maxHeight = '';
             tooltip.classList.remove('is-below');
             var height = tooltip.getBoundingClientRect().height;
