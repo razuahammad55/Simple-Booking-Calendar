@@ -756,7 +756,9 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    overflow-x: hidden;
+    /* Clipping with hidden would also make vertical overflow scrollable. */
+    overflow: visible;
+    overflow-x: clip;
 }
 
 /* Nothing in the form may be wider than the panel. */
@@ -992,7 +994,8 @@
     justify-content: center;
     width: 24px;
     height: 24px;
-    margin: -3px 0;
+    /* Include the full tap target in the note's line height. */
+    margin: 0;
     padding: 0 !important;
     border: 0 !important;
     border-radius: 50%;
@@ -1035,7 +1038,7 @@
     left: 0;
     z-index: 1000;
     display: block;
-    width: min(340px, calc(100vw - 24px));
+    width: min(380px, calc(100vw - 24px));
     padding: 0 0 8px;
     color: var(--bbe-ink);
     text-align: left;
