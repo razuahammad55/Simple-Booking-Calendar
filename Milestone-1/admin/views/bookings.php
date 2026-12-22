@@ -15,6 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 $date_format = !empty($settings['date_format']) ? $settings['date_format'] : 'F j, Y';
+$currency    = !empty($settings['currency_symbol']) ? $settings['currency_symbol'] : '$';
 $statuses    = array(
     ''          => __('All statuses', 'bluebird-booking'),
     'pending'   => __('Pending', 'bluebird-booking'),
@@ -24,8 +25,10 @@ $statuses    = array(
 );
 
 $prop_names = array();
+$prop_posts = array();
 foreach ($props as $p) {
     $prop_names[(int) $p->id] = $p->name;
+    $prop_posts[(int) $p->id] = (int) $p->post_id;
 }
 
 $pending_count = 0;
@@ -149,28 +152,33 @@ foreach ($result['bookings'] as $row) {
                                     _n('%d night', '%d nights', $nights, 'bluebird-booking'),
                                     $nights
                                 );
-                                $has_price = isset($b->nightly_rate, $b->lodging_subtotal, $b->currency_symbol)
-                                    && is_numeric($b->nightly_rate) && is_numeric($b->lodging_subtotal);
+                                // Display the current rate without recording a booking-time price.
+                                $post_id = isset($prop_posts[(int) $b->property_id]) ? $prop_posts[(int) $b->property_id] : 0;
+                                $raw_rate = $post_id ? get_post_meta($post_id, BBE_CPT::META_RATE, true) : '';
+                                $has_rate = $raw_rate !== '' && is_numeric($raw_rate)
+                                    && is_finite((float) $raw_rate) && (float) $raw_rate >= 0;
+                                if ($has_rate) {
+                                    $rate = round((float) $raw_rate, 2);
+                                    $total = round($rate * $nights, 2);
+                                    $has_rate = is_finite($total);
+                                }
                                 ?>
-                                <div class="bbe-muted bbe-price-breakdown">
-                                    <?php if ($has_price) : ?>
+                                <div class="bbe-muted">
+                                    <?php if ($has_rate) : ?>
                                         <?php
+                                        $rate_display = $currency . number_format_i18n($rate, fmod($rate, 1) === 0.0 ? 0 : 2);
+                                        $total_display = $currency . number_format_i18n($total, fmod($total, 1) === 0.0 ? 0 : 2);
                                         echo esc_html(sprintf(
-                                            /* translators: 1: nights, 2: nightly rate, 3: lodging subtotal */
+                                            /* translators: 1: nights, 2: nightly rate, 3: total */
                                             __('%1$s × %2$s/night = %3$s', 'bluebird-booking'),
                                             $nights_label,
-                                            BBE_Bookings::format_price($b->nightly_rate, $b->currency_symbol),
-                                            BBE_Bookings::format_price($b->lodging_subtotal, $b->currency_symbol)
+                                            $rate_display,
+                                            $total_display
                                         ));
                                         ?>
                                     <?php else : ?>
                                         <?php echo esc_html($nights_label); ?>
                                     <?php endif; ?>
-                                </div>
-                                <div class="bbe-muted">
-                                    <?php echo $has_price
-                                        ? esc_html__('Lodging subtotal, before taxes or cleaning fees', 'bluebird-booking')
-                                        : esc_html__('Lodging subtotal unavailable', 'bluebird-booking'); ?>
                                 </div>
                             </td>
                             <td class="bbe-ta-c"><?php echo esc_html($b->guest_count); ?></td>

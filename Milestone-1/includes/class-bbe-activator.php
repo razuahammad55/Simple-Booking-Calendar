@@ -11,17 +11,6 @@ if (!defined('ABSPATH')) {
 
 class BBE_Activator {
 
-    const DB_VERSION = '1';
-
-    /**
-     * Upgrade an already-active installation after the plugin is updated.
-     */
-    public static function maybe_upgrade() {
-        if (get_option('bbe_db_version') !== self::DB_VERSION) {
-            self::create_tables();
-        }
-    }
-
     /**
      * Activate the plugin.
      */
@@ -62,9 +51,6 @@ class BBE_Activator {
             occasion varchar(100) NOT NULL DEFAULT '',
             status varchar(20) NOT NULL DEFAULT 'pending',
             source varchar(30) NOT NULL DEFAULT 'website',
-            nightly_rate decimal(14,2) DEFAULT NULL,
-            lodging_subtotal decimal(14,2) DEFAULT NULL,
-            currency_symbol text DEFAULT NULL,
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
@@ -117,29 +103,6 @@ class BBE_Activator {
         dbDelta($sql_bookings);
         dbDelta($sql_blocked);
         dbDelta($sql_properties);
-
-        // Do not mark an upgrade complete if a database error prevented it.
-        // Old rows intentionally retain NULL prices; they cannot be recreated
-        // accurately from a suite's current rate.
-        $suppress = $wpdb->suppress_errors(true);
-        $checks = array(
-            "SELECT nightly_rate, lodging_subtotal, currency_symbol FROM $table_bookings LIMIT 1",
-            "SELECT id FROM $table_blocked LIMIT 1",
-            "SELECT id FROM $table_properties LIMIT 1",
-        );
-        $complete = true;
-        foreach ($checks as $query) {
-            $wpdb->get_results($query);
-            if ($wpdb->last_error) {
-                $complete = false;
-                break;
-            }
-        }
-        $wpdb->suppress_errors($suppress);
-
-        if ($complete) {
-            update_option('bbe_db_version', self::DB_VERSION);
-        }
     }
 
     /**

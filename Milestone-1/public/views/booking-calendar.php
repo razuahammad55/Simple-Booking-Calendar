@@ -24,10 +24,10 @@ if (!defined('ABSPATH')) {
 $suite_key   = $property ? $this->plugin->properties->get_public_key($property) : '';
 $month_label = date_i18n('F Y', strtotime(sprintf('%04d-%02d-01', $year, $month)));
 
-$quote      = $property ? $this->plugin->bookings->get_price_quote($property, 1) : null;
-$currency   = $quote ? $quote['currency_symbol'] : (!empty($settings['currency_symbol']) ? $settings['currency_symbol'] : '$');
+$currency   = !empty($settings['currency_symbol']) ? $settings['currency_symbol'] : '$';
 $max_guests = $property ? max(1, intval($property->max_guests)) : 0;
-$rate       = $quote ? $quote['nightly_rate'] : '';
+$rate       = $property ? get_post_meta($property->post_id, BBE_CPT::META_RATE, true) : '';
+$rate       = is_numeric($rate) ? (float) $rate : 0;
 
 // Same rule the server enforces, so the label and the validation agree.
 $min_nights = $this->plugin->bookings->min_nights_for($property);
@@ -247,9 +247,11 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                             </svg>
                         </span>
                         <span class="bbe-price-badge-text">
-                            <span class="bbe-rate" <?php echo $quote ? '' : 'hidden'; ?>>
-                                <strong data-bbe-rate><?php echo $quote ? esc_html(BBE_Bookings::format_price($rate, $currency)) : ''; ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
-                            </span>
+                            <?php if ($rate > 0) : ?>
+                                <span class="bbe-rate">
+                                    <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
+                                </span>
+                            <?php endif; ?>
                             <span class="bbe-cal-min">
                                 <?php
                                 printf(
@@ -299,11 +301,10 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
                                 <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>
                             </svg>
-                            <span id="bbe-total-label"><?php esc_html_e('Select dates to see the lodging subtotal', 'bluebird-booking'); ?></span>
+                            <span id="bbe-total-label"><?php esc_html_e('Select dates to see the total', 'bluebird-booking'); ?></span>
                         </span>
                         <strong id="bbe-total-amount">&mdash;</strong>
                     </div>
-                    <div class="bbe-summary-disclaimer"><?php esc_html_e('Lodging subtotal, before taxes or cleaning fees.', 'bluebird-booking'); ?></div>
                 </div>
 
                 <form class="bbe-request-form" id="bbe-request-form" novalidate>

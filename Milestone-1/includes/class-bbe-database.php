@@ -62,11 +62,8 @@ class BBE_Database {
                 'occasion'          => sanitize_text_field(isset($data['occasion']) ? $data['occasion'] : ''),
                 'status'            => 'pending',
                 'source'            => sanitize_key(isset($data['source']) ? $data['source'] : 'website'),
-                'nightly_rate'      => $data['nightly_rate'],
-                'lodging_subtotal'  => $data['lodging_subtotal'],
-                'currency_symbol'   => $data['currency_symbol'],
             ),
-            array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s')
+            array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s')
         );
 
         return $result ? $wpdb->insert_id : false;
