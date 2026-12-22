@@ -110,16 +110,21 @@
 
     $(document).on('click', '.bbe-btn-view', function () {
         var $btn = $(this);
-        busy($btn);
+        $btn.prop('disabled', true).addClass('is-loading').attr('aria-busy', 'true');
 
         post('bbe_get_booking_details', { booking_id: $btn.data('id') })
             .done(function (res) {
                 if (res && res.success) {
                     openModal(res.data.html);
+                } else {
+                    window.alert((res && res.data && res.data.message) || t('error', 'Something went wrong.'));
                 }
             })
+            .fail(function () {
+                window.alert(t('error', 'Something went wrong.'));
+            })
             .always(function () {
-                unbusy($btn);
+                $btn.prop('disabled', false).removeClass('is-loading').removeAttr('aria-busy');
             });
     });
 

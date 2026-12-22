@@ -50,10 +50,22 @@
         return MONTHS[parseInt(p[1], 10) - 1].slice(0, 3) + ' ' + parseInt(p[2], 10) + ', ' + p[0];
     }
 
-    function money(amount, currency) {
-        var rounded = Math.round(amount * 100) / 100;
-        var whole = rounded % 1 === 0;
-        return currency + rounded.toLocaleString(undefined, {
+    // Keep the displayed quote and the submitted comparison in integer cents.
+    // This is also the upper bound of the DECIMAL(14,2) booking columns.
+    var MAX_PRICE_CENTS = 99999999999999;
+
+    function priceCents(value) {
+        var cents = Math.round(Number(value) * 100);
+        return Number.isSafeInteger(cents) && cents > 0 && cents <= MAX_PRICE_CENTS ? cents : 0;
+    }
+
+    function decimalFromCents(cents) {
+        return Math.floor(cents / 100) + '.' + pad(cents % 100);
+    }
+
+    function money(cents, currency) {
+        var whole = cents % 100 === 0;
+        return currency + (cents / 100).toLocaleString(undefined, {
             minimumFractionDigits: whole ? 0 : 2,
             maximumFractionDigits: 2
         });
@@ -68,7 +80,10 @@
         this.month = parseInt(root.getAttribute('data-month'), 10);
         this.minNights = parseInt(root.getAttribute('data-min-nights'), 10) || 1;
         this.currency = root.getAttribute('data-currency') || '$';
-        this.rate = parseFloat(root.getAttribute('data-rate')) || 0;
+        this.rateCents = priceCents(root.getAttribute('data-rate'));
+        this.quoteSequence = 0;
+        this.appliedQuoteSequence = 0;
+        this.suiteGeneration = 0;
 
         this.checkIn = '';
         this.checkOut = '';
@@ -93,6 +108,8 @@
         this.totalBox = root.querySelector('#bbe-summary-total');
         this.totalLabel = root.querySelector('#bbe-total-label');
         this.totalAmount = root.querySelector('#bbe-total-amount');
+        this.rateBox = root.querySelector('.bbe-rate');
+        this.rateLabel = root.querySelector('[data-bbe-rate]');
         this.result = root.querySelector('#bbe-result');
         this.calResult = root.querySelector('#bbe-cal-result');
         this.suiteField = root.querySelector('#bbe-field-suite');
@@ -139,16 +156,22 @@
             }
         });
 
-        var selector = document.querySelector('#bbe-suite-select');
+        var selector = this.root.querySelector('#bbe-suite-select');
         if (selector) {
             selector.addEventListener('change', function () {
+                if (self.busy || !selector.value) {
+                    selector.value = self.suite;
+                    return;
+                }
                 self.switchSuite(selector.value);
             });
         }
 
         if (this.clearBtn) {
             this.clearBtn.addEventListener('click', function () {
-                self.resetSelection();
+                if (!self.busy) {
+                    self.resetSelection();
+                }
             });
         }
 
@@ -431,12 +454,20 @@
     };
 
     Booking.prototype.switchSuite = function (suite) {
-        if (!suite) {
+        if (!suite || this.busy) {
             return;
         }
 
+        if (this.pending && this.pending.abort) {
+            this.pending.abort();
+        }
         this.suite = suite;
+        this.suiteGeneration += 1;
         this.months = {};
+        this.monthDays = {};
+        this.inflight = {};
+        this.days = {};
+        this.applyQuote(null, ++this.quoteSequence);
         this.resetSelection();
 
         if (this.suiteField) {
@@ -499,8 +530,17 @@
         this.year = data.year;
         this.month = data.month;
 
-        if (typeof data.rate === 'number') {
-            this.rate = data.rate;
+        // Cached months may carry an older quote. Only apply a newer response,
+        // and never change the displayed price while a request is being sent.
+        if (!this.busy && data._quoteSequence > this.appliedQuoteSequence
+            && Object.prototype.hasOwnProperty.call(data, 'quote')) {
+            var oldRate = this.rateCents;
+            var oldCurrency = this.currency;
+            this.applyQuote(data.quote, data._quoteSequence);
+            if (oldRate && this.checkIn && this.checkOut
+                && (oldRate !== this.rateCents || oldCurrency !== this.currency)) {
+                this.showResult('warn', text('priceUpdated', 'The nightly rate or currency has changed. Please review the updated lodging subtotal.'), true);
+            }
         }
 
         this.indexMonth();
@@ -569,10 +609,13 @@
             return this.inflight[key];
         }
 
+        var requestedSuite = this.suite;
+        var suiteGeneration = this.suiteGeneration;
+        var quoteSequence = ++this.quoteSequence;
         var body = new URLSearchParams();
         body.append('action', 'bbe_get_calendar');
         body.append('nonce', nonce);
-        body.append('suite', this.suite);
+        body.append('suite', requestedSuite);
         body.append('year', y);
         body.append('month', m);
 
@@ -600,36 +643,35 @@
         })
             .then(function (r) { return r.json(); })
             .then(function (res) {
-                delete self.inflight[key];
-
-                if (!res || !res.success || !res.data) {
+                if (!res || !res.success || !res.data || self.suiteGeneration !== suiteGeneration) {
                     return null;
                 }
 
+                res.data._quoteSequence = quoteSequence;
                 self.months[res.data.year + '-' + res.data.month] = res.data;
 
                 return res.data;
             })
             .catch(function (error) {
-                delete self.inflight[key];
-
                 if (error && error.name === 'AbortError') {
                     return null;
                 }
 
-                if (!quiet) {
+                if (!quiet && self.suiteGeneration === suiteGeneration) {
                     self.showResult('error', text('error', 'Something went wrong. Please refresh and try again.'));
                 }
 
                 return null;
             })
             .finally(function () {
-                delete self.inflight[key];
-
-                if (!quiet && self.loading) {
-                    self.loading.hidden = true;
+                if (self.inflight[key] === request) {
+                    delete self.inflight[key];
                 }
+
                 if (!quiet && self.pending === controller) {
+                    if (self.loading) {
+                        self.loading.hidden = true;
+                    }
                     self.pending = null;
                 }
             });
@@ -695,6 +737,10 @@
     /* ----------------------------------------------------------- selection */
 
     Booking.prototype.pickDate = function (date) {
+        if (this.busy) {
+            return;
+        }
+
         var day = toDay(date);
         this.clearResult();
 
@@ -798,7 +844,14 @@
      */
     Booking.prototype.confirmWithServer = function (date) {
         var self = this;
+        var suiteGeneration = this.suiteGeneration;
+        var checkIn = this.checkIn;
         var body = new URLSearchParams();
+
+        function selectionIsCurrent() {
+            return !self.busy && self.suiteGeneration === suiteGeneration
+                && self.checkIn === checkIn && !self.checkOut;
+        }
 
         body.append('action', 'bbe_check_availability');
         body.append('nonce', nonce);
@@ -814,6 +867,9 @@
         })
             .then(function (r) { return r.json(); })
             .then(function (res) {
+                if (!selectionIsCurrent()) {
+                    return;
+                }
                 if (res && res.success) {
                     self.applyRange(date);
                     return;
@@ -823,7 +879,9 @@
             })
             .catch(function () {
                 // Never strand the guest: submit validates again anyway.
-                self.applyRange(date);
+                if (selectionIsCurrent()) {
+                    self.applyRange(date);
+                }
             });
     };
 
@@ -879,6 +937,34 @@
 
     /* ------------------------------------------------------------- summary */
 
+    Booking.prototype.applyQuote = function (quote, sequence) {
+        if (sequence < this.appliedQuoteSequence) {
+            return;
+        }
+        this.appliedQuoteSequence = sequence;
+        this.rateCents = quote && typeof quote.currency_symbol === 'string'
+            ? priceCents(quote.nightly_rate) : 0;
+        if (quote && typeof quote.currency_symbol === 'string') {
+            this.currency = quote.currency_symbol;
+        }
+        if (this.rateBox) {
+            this.rateBox.hidden = !this.rateCents;
+        }
+        if (this.rateLabel) {
+            this.rateLabel.textContent = this.rateCents ? money(this.rateCents, this.currency) : '';
+        }
+        this.refreshSummary();
+    };
+
+    Booking.prototype.subtotalCents = function () {
+        if (!this.checkIn || !this.checkOut || !this.rateCents) {
+            return 0;
+        }
+        var nights = toDay(this.checkOut) - toDay(this.checkIn);
+        var subtotal = this.rateCents * nights;
+        return nights > 0 && Number.isSafeInteger(subtotal) && subtotal <= MAX_PRICE_CENTS ? subtotal : 0;
+    };
+
     Booking.prototype.refreshSummary = function () {
         var emptyLabel = text('selectDate', 'Select date');
 
@@ -891,25 +977,24 @@
         }
 
         var complete = !!(this.checkIn && this.checkOut);
+        var subtotal = this.subtotalCents();
 
-        // The total is always present in the design. Before a range is chosen
-        // it shows a dash, so the summary never changes height as the guest
-        // clicks.
+        // Before a range is chosen the amount stays as a dash.
         if (this.totalBox) {
             if (this.totalLabel) {
-                if (complete && this.rate > 0) {
+                if (subtotal) {
                     var nights = toDay(this.checkOut) - toDay(this.checkIn);
-                    this.totalLabel.textContent = money(this.rate, this.currency) + ' × ' + nights + ' ' +
+                    this.totalLabel.textContent = money(this.rateCents, this.currency) + ' × ' + nights + ' ' +
                         (nights === 1 ? text('night', 'night') : text('nights', 'nights'));
+                } else if (complete) {
+                    this.totalLabel.textContent = text('priceUnavailable', 'The nightly rate is unavailable. Please contact us for assistance.');
                 } else {
-                    this.totalLabel.textContent = text('selectDatesForTotal', 'Select dates to see the total');
+                    this.totalLabel.textContent = text('selectDatesForTotal', 'Select dates to see the lodging subtotal');
                 }
             }
 
             if (this.totalAmount) {
-                this.totalAmount.textContent = (complete && this.rate > 0)
-                    ? money(this.rate * (toDay(this.checkOut) - toDay(this.checkIn)), this.currency)
-                    : '—';
+                this.totalAmount.textContent = subtotal ? money(subtotal, this.currency) : '—';
             }
         }
 
@@ -922,7 +1007,7 @@
         }
 
         if (this.submitBtn) {
-            this.submitBtn.disabled = !complete;
+            this.submitBtn.disabled = !complete || !subtotal || this.busy;
         }
     };
 
@@ -974,7 +1059,8 @@
     Booking.prototype.submit = function () {
         var self = this;
 
-        if (!this.checkIn || !this.checkOut || this.busy) {
+        var subtotal = this.subtotalCents();
+        if (!this.checkIn || !this.checkOut || !subtotal || this.busy) {
             return;
         }
 
@@ -987,6 +1073,9 @@
         data.append('suite', this.suite);
         data.append('check_in', this.checkIn);
         data.append('check_out', this.checkOut);
+        data.append('quote_rate', decimalFromCents(this.rateCents));
+        data.append('quote_subtotal', decimalFromCents(subtotal));
+        data.append('quote_currency', this.currency);
 
         this.busy = true;
 
@@ -1020,10 +1109,21 @@
                     return;
                 }
 
-                // The guest has just been told the dates are gone. Their grid
-                // is from before the calendar was refreshed, so redraw it from
-                // the server instead of leaving them looking at dates that are
-                // already taken.
+                if (res && res.data && res.data.code === 'price_changed' && res.data.quote) {
+                    // No booking was saved. Keep the guest's details and dates,
+                    // show the current quote, and require another submission.
+                    self.applyQuote(res.data.quote, ++self.quoteSequence);
+                    self.showResult('warn', res.data.message || text('priceUpdated', 'Please review the updated lodging subtotal.'), true);
+                    return;
+                }
+
+                if (res && res.data && res.data.code === 'price_unavailable') {
+                    self.applyQuote(null, ++self.quoteSequence);
+                    self.showResult('error', res.data.message || text('priceUnavailable', 'The nightly rate is unavailable. Please contact us for assistance.'), true);
+                    return;
+                }
+
+                // The dates may have become unavailable since the last refresh.
                 self.months = {};
                 self.loadMonth(true);
 

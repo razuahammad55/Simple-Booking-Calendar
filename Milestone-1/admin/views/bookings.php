@@ -58,7 +58,7 @@ foreach ($result['bookings'] as $row) {
         </div>
     </div>
 
-    <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="bbe-filters">
+    <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="bbe-filters bbe-bookings-filters">
         <input type="hidden" name="page" value="bbe-bookings">
 
         <div class="bbe-filter-grid">
@@ -142,15 +142,35 @@ foreach ($result['bookings'] as $row) {
                                 <span class="bbe-date"><?php echo esc_html(date_i18n($date_format, strtotime($b->check_in))); ?></span>
                                 <span class="bbe-date-arrow">→</span>
                                 <span class="bbe-date"><?php echo esc_html(date_i18n($date_format, strtotime($b->check_out))); ?></span>
+                                <?php
+                                $nights = (int) (new DateTime($b->check_in))->diff(new DateTime($b->check_out))->days;
+                                $nights_label = sprintf(
+                                    /* translators: %d: nights */
+                                    _n('%d night', '%d nights', $nights, 'bluebird-booking'),
+                                    $nights
+                                );
+                                $has_price = isset($b->nightly_rate, $b->lodging_subtotal, $b->currency_symbol)
+                                    && is_numeric($b->nightly_rate) && is_numeric($b->lodging_subtotal);
+                                ?>
+                                <div class="bbe-muted bbe-price-breakdown">
+                                    <?php if ($has_price) : ?>
+                                        <?php
+                                        echo esc_html(sprintf(
+                                            /* translators: 1: nights, 2: nightly rate, 3: lodging subtotal */
+                                            __('%1$s × %2$s/night = %3$s', 'bluebird-booking'),
+                                            $nights_label,
+                                            BBE_Bookings::format_price($b->nightly_rate, $b->currency_symbol),
+                                            BBE_Bookings::format_price($b->lodging_subtotal, $b->currency_symbol)
+                                        ));
+                                        ?>
+                                    <?php else : ?>
+                                        <?php echo esc_html($nights_label); ?>
+                                    <?php endif; ?>
+                                </div>
                                 <div class="bbe-muted">
-                                    <?php
-                                    $nights = (int) (new DateTime($b->check_in))->diff(new DateTime($b->check_out))->days;
-                                    printf(
-                                        /* translators: %d: nights */
-                                        esc_html(_n('%d night', '%d nights', $nights, 'bluebird-booking')),
-                                        $nights
-                                    );
-                                    ?>
+                                    <?php echo $has_price
+                                        ? esc_html__('Lodging subtotal, before taxes or cleaning fees', 'bluebird-booking')
+                                        : esc_html__('Lodging subtotal unavailable', 'bluebird-booking'); ?>
                                 </div>
                             </td>
                             <td class="bbe-ta-c"><?php echo esc_html($b->guest_count); ?></td>
@@ -162,7 +182,10 @@ foreach ($result['bookings'] as $row) {
                             </td>
                             <td class="bbe-muted"><?php echo esc_html(date_i18n('M j, Y', strtotime($b->created_at))); ?></td>
                             <td class="bbe-ta-r bbe-actions-cell">
-                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('View', 'bluebird-booking'); ?></button>
+                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>">
+                                    <span class="bbe-view-label"><?php esc_html_e('View', 'bluebird-booking'); ?></span>
+                                    <span class="bbe-view-loading"><?php esc_html_e('Loading…', 'bluebird-booking'); ?></span>
+                                </button>
                                 <?php if ($b->status === 'pending') : ?>
                                     <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-primary bbe-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Approve', 'bluebird-booking'); ?></button>
                                     <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-danger bbe-btn-reject" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Decline', 'bluebird-booking'); ?></button>

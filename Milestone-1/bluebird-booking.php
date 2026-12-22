@@ -130,6 +130,7 @@ final class Bluebird_Booking {
         register_activation_hook(BBE_PLUGIN_FILE, array('BBE_Activator', 'activate'));
         register_deactivation_hook(BBE_PLUGIN_FILE, array('BBE_Deactivator', 'deactivate'));
 
+        add_action('plugins_loaded', array('BBE_Activator', 'maybe_upgrade'), 0);
         add_action('plugins_loaded', array($this, 'load_textdomain'));
         add_action('init', array($this, 'register_ajax_handlers'));
     }
