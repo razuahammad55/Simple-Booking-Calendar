@@ -258,6 +258,18 @@
     align-items: end;
 }
 
+/* WordPress gives search, date inputs and selects different default heights. */
+.bbe-bookings-filters .bbe-field input[type="search"],
+.bbe-bookings-filters .bbe-field input[type="date"],
+.bbe-bookings-filters .bbe-field select,
+.bbe-bookings-filters .bbe-field-actions > .bbe-btn {
+    box-sizing: border-box;
+    height: 40px;
+    min-height: 40px;
+    margin: 0;
+    line-height: normal;
+}
+
 .bbe-form-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -343,6 +355,25 @@
 .bbe-actions-cell .bbe-btn {
     margin-left: 4px;
     margin-bottom: 2px;
+}
+
+/* Both labels occupy the same grid cell, reserving the wider one's width. */
+.bbe-actions-cell .bbe-btn-view {
+    display: inline-grid;
+    grid-template-areas: 'label';
+}
+
+.bbe-btn-view > span {
+    grid-area: label;
+}
+
+.bbe-btn-view .bbe-view-loading,
+.bbe-btn-view.is-loading .bbe-view-label {
+    visibility: hidden;
+}
+
+.bbe-btn-view.is-loading .bbe-view-loading {
+    visibility: visible;
 }
 
 /* ------------------------------------------------------------------ status */

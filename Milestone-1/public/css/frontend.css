@@ -630,6 +630,10 @@
     white-space: nowrap;
 }
 
+.bbe-booking .bbe-rate[hidden] {
+    display: none;
+}
+
 .bbe-booking .bbe-rate > strong {
     font-family: var(--bbe-display);
     font-size: 21px;
@@ -743,6 +747,15 @@
     font-size: 21px;
     font-weight: 700;
     color: var(--bbe-accent);
+}
+
+.bbe-booking .bbe-summary-disclaimer {
+    padding: 0 18px 10px;
+    background: var(--bbe-accent-wash);
+    color: var(--bbe-ink-soft);
+    font-family: var(--bbe-font);
+    font-size: 12px;
+    line-height: 1.4;
 }
 
 /* ---- fields ---- */

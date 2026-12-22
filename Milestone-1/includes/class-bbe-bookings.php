@@ -162,17 +162,50 @@ class BBE_Bookings {
             );
         }
 
+        // Calculate the snapshot on the server, never from submitted prices.
+        $nights = $this->calculate_nights($check_in, $check_out);
+        $quote  = $this->get_price_quote($property, $nights);
+        if (!$quote) {
+            return array(
+                'success' => false,
+                'code'    => 'price_unavailable',
+                'message' => __('The nightly rate for this suite is unavailable. Please contact us for assistance.', 'bluebird-booking'),
+            );
+        }
+
+        // Public forms send the price they displayed. If it changed while the
+        // form was open, ask the guest to review the new quote before saving.
+        // Manual admin bookings omit this comparison but use the same snapshot.
+        if (array_key_exists('expected_quote', $data)) {
+            $expected = $data['expected_quote'];
+            if (!is_array($expected)
+                || !isset($expected['nightly_rate'], $expected['lodging_subtotal'], $expected['currency_symbol'])
+                || $expected['nightly_rate'] !== $quote['nightly_rate']
+                || $expected['lodging_subtotal'] !== $quote['lodging_subtotal']
+                || $expected['currency_symbol'] !== $quote['currency_symbol']) {
+                return array(
+                    'success' => false,
+                    'code'    => 'price_changed',
+                    'message' => __('The nightly rate or currency has changed. Please review the updated lodging subtotal and submit again.', 'bluebird-booking'),
+                    'quote'   => $quote,
+                );
+            }
+        }
+
         $booking_id = $this->insert_with_unique_reference(array(
-            'property_id' => $property->id,
-            'guest_name'  => $data['guest_name'],
-            'guest_email' => $data['guest_email'],
-            'guest_phone' => $data['guest_phone'],
-            'guest_count' => $guests,
-            'check_in'    => $check_in,
-            'check_out'   => $check_out,
-            'guest_notes' => isset($data['guest_notes']) ? $data['guest_notes'] : '',
-            'occasion'    => isset($data['occasion']) ? $data['occasion'] : '',
-            'source'      => !empty($data['source']) ? $data['source'] : 'website',
+            'property_id'      => $property->id,
+            'guest_name'       => $data['guest_name'],
+            'guest_email'      => $data['guest_email'],
+            'guest_phone'      => $data['guest_phone'],
+            'guest_count'      => $guests,
+            'check_in'         => $check_in,
+            'check_out'        => $check_out,
+            'guest_notes'      => isset($data['guest_notes']) ? $data['guest_notes'] : '',
+            'occasion'         => isset($data['occasion']) ? $data['occasion'] : '',
+            'source'           => !empty($data['source']) ? $data['source'] : 'website',
+            'nightly_rate'     => $quote['nightly_rate'],
+            'lodging_subtotal' => $quote['lodging_subtotal'],
+            'currency_symbol'  => $quote['currency_symbol'],
         ));
 
         if (!$booking_id) {
@@ -265,6 +298,73 @@ class BBE_Bookings {
         }
 
         return true;
+    }
+
+    /**
+     * Current lodging quote for a suite and number of nights.
+     *
+     * Amounts are calculated in integer cents and returned as decimal strings
+     * for the database. NULL means that a trustworthy quote is unavailable;
+     * it must not be confused with a real zero-price snapshot on an old row.
+     *
+     * @param object|null $property Suite.
+     * @param int         $nights   Number of nights.
+     * @return array|null
+     */
+    public function get_price_quote($property, $nights) {
+        if (!$property || empty($property->post_id) || (int) $nights < 1) {
+            return null;
+        }
+
+        $raw = get_post_meta((int) $property->post_id, BBE_CPT::META_RATE, true);
+        if (!is_numeric($raw)) {
+            return null;
+        }
+
+        $rate = (float) $raw;
+        // Keep both amounts within DECIMAL(14,2), PHP integer and JS safe
+        // integer limits. Values beyond this cannot be quoted accurately.
+        $limit = min(99999999999999, PHP_INT_MAX);
+        if (!is_finite($rate) || $rate <= 0 || $rate > $limit / 100) {
+            return null;
+        }
+
+        // Normalize to the currency's two decimal places before multiplying;
+        // multiplying a binary float first can put a half-cent just below .5.
+        $rate_cents = (int) round(round($rate, 2) * 100);
+        $nights     = (int) $nights;
+        if ($rate_cents < 1 || $nights > intdiv((int) $limit, $rate_cents)) {
+            return null;
+        }
+
+        $settings = $this->plugin->settings->get_all();
+        $currency = !empty($settings['currency_symbol']) && is_scalar($settings['currency_symbol'])
+            ? (string) $settings['currency_symbol']
+            : '$';
+
+        return array(
+            'nightly_rate'     => $this->decimal_from_cents($rate_cents),
+            'lodging_subtotal' => $this->decimal_from_cents($rate_cents * $nights),
+            'currency_symbol'  => $currency,
+            'nights'           => $nights,
+        );
+    }
+
+    /**
+     * Format an integer number of cents as a fixed-point decimal string.
+     */
+    private function decimal_from_cents($cents) {
+        return sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
+    }
+
+    /**
+     * Format a saved amount for display without discarding nonzero cents.
+     */
+    public static function format_price($amount, $currency) {
+        $cents = (int) round((float) $amount * 100);
+        $decimals = ($cents % 100 === 0) ? 0 : 2;
+
+        return (string) $currency . number_format_i18n((float) $amount, $decimals);
     }
 
     /**

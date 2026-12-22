@@ -73,7 +73,9 @@ class BBE_Frontend {
                 'selectSuite'     => __('Please choose a suite.', 'bluebird-booking'),
                 'rangeBlocked'    => __('Those dates include a night that is already booked, so we moved your check-in to the date you picked. Please choose a new check-out date.', 'bluebird-booking'),
                 'requestSent'     => __('Request sent', 'bluebird-booking'),
-                'selectDatesForTotal' => __('Select dates to see the total', 'bluebird-booking'),
+                'selectDatesForTotal' => __('Select dates to see the lodging subtotal', 'bluebird-booking'),
+                'priceUnavailable' => __('The nightly rate is unavailable. Please contact us for assistance.', 'bluebird-booking'),
+                'priceUpdated'    => __('The nightly rate or currency has changed. Please review the updated lodging subtotal.', 'bluebird-booking'),
             ),
         ));
     }
@@ -378,12 +380,15 @@ class BBE_Frontend {
         include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php';
         $html = ob_get_clean();
 
+        $quote = $this->plugin->bookings->get_price_quote($property, 1);
+
         wp_send_json_success(array(
             'html'  => $html,
             'year'  => $year,
             'month' => $month,
             'title' => date_i18n('F Y', strtotime(sprintf('%04d-%02d-01', $year, $month))),
-            'rate'  => $this->get_nightly_rate($property),
+            'rate'  => $quote ? (float) $quote['nightly_rate'] : 0,
+            'quote' => $quote,
         ));
     }
 
@@ -416,45 +421,40 @@ class BBE_Frontend {
             wp_send_json_error(array('message' => __('Those dates are no longer available.', 'bluebird-booking')));
         }
 
+        $nights = $this->plugin->bookings->calculate_nights($check_in, $check_out);
+        $quote  = $this->plugin->bookings->get_price_quote($property, $nights);
+
         wp_send_json_success(array(
             'check_in'  => $check_in,
             'check_out' => $check_out,
-            'nights'    => $this->plugin->bookings->calculate_nights($check_in, $check_out),
-            'total'     => $this->calculate_total($property, $check_in, $check_out),
+            'nights'    => $nights,
+            'total'     => $quote ? (float) $quote['lodging_subtotal'] : 0,
+            'quote'     => $quote,
         ));
     }
 
     /**
-     * Nightly rate for a suite, read from the suite's own price field.
-     *
-     * This is the single place the frontend gets a price from, so the badge,
-     * the summary total can never disagree with the badge.
+     * Nightly rate for a suite, using the same rounding as saved bookings.
      *
      * @param object $property
      * @return float
      */
     public function get_nightly_rate($property) {
-        if (!$property || empty($property->post_id)) {
-            return 0.0;
-        }
+        $quote = $this->plugin->bookings->get_price_quote($property, 1);
 
-        $rate = get_post_meta(intval($property->post_id), BBE_CPT::META_RATE, true);
-
-        return is_numeric($rate) ? (float) $rate : 0.0;
+        return $quote ? (float) $quote['nightly_rate'] : 0.0;
     }
 
     /**
-     * Total for a stay: nights x nightly rate.
-     *
-     * Kept intentionally simple — one rate per suite. When seasonal pricing
-     * arrives this is the only method that has to change.
+     * Lodging subtotal for a stay: nights x nightly rate.
      *
      * @return float
      */
     public function calculate_total($property, $check_in, $check_out) {
         $nights = $this->plugin->bookings->calculate_nights($check_in, $check_out);
+        $quote  = $this->plugin->bookings->get_price_quote($property, $nights);
 
-        return $this->get_nightly_rate($property) * max(0, $nights);
+        return $quote ? (float) $quote['lodging_subtotal'] : 0.0;
     }
 
     /**
@@ -485,6 +485,16 @@ class BBE_Frontend {
             'check_out'   => isset($_POST['check_out']) ? sanitize_text_field(wp_unslash($_POST['check_out'])) : '',
             'guest_notes' => isset($_POST['guest_notes']) ? sanitize_textarea_field(wp_unslash($_POST['guest_notes'])) : '',
             'source'      => 'website',
+            // Comparison only: create_booking always calculates the saved
+            // amount itself and rejects a quote the guest has not reviewed.
+            'expected_quote' => array(
+                'nightly_rate'     => isset($_POST['quote_rate']) && is_scalar($_POST['quote_rate'])
+                    ? sanitize_text_field(wp_unslash($_POST['quote_rate'])) : '',
+                'lodging_subtotal' => isset($_POST['quote_subtotal']) && is_scalar($_POST['quote_subtotal'])
+                    ? sanitize_text_field(wp_unslash($_POST['quote_subtotal'])) : '',
+                'currency_symbol'  => isset($_POST['quote_currency']) && is_scalar($_POST['quote_currency'])
+                    ? sanitize_text_field(wp_unslash($_POST['quote_currency'])) : '',
+            ),
         );
 
         $result = $this->plugin->bookings->create_booking($data);
