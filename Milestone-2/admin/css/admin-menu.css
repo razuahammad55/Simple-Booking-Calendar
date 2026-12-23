@@ -1,4 +1,53 @@
-/* Keep the Bluebird menus easy to spot without overriding admin color schemes. */
+/* Give the two Bluebird menus some breathing room as a group. */
+#adminmenu > #menu-posts-bbe_suite {
+    margin-top: 10px;
+}
+
+#adminmenu > #toplevel_page_bbe-bookings {
+    margin-bottom: 10px;
+}
+
+/* The tint follows the text color when supported, with a simple fallback. */
+#adminmenu {
+    --bbe-menu-highlight: rgba(255, 255, 255, 0.15);
+}
+
+@supports (background-color: color-mix(in srgb, currentColor 15%, transparent)) {
+    #adminmenu {
+        --bbe-menu-highlight: color-mix(in srgb, currentColor 15%, transparent);
+    }
+}
+
+body.admin-color-light #adminmenu {
+    --bbe-menu-highlight: rgba(0, 0, 0, 0.15);
+}
+
+/* Darken lighter palettes so the highlight does not reduce text contrast. */
+body.admin-color-blue #adminmenu,
+body.admin-color-ocean #adminmenu,
+body.admin-color-sunrise #adminmenu {
+    --bbe-menu-highlight: rgba(0, 0, 0, 0.3);
+}
+
+/*
+ * Tint only inactive items. Active, open, hovered and focused items keep their
+ * native WordPress backgrounds.
+ */
+#adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top,
+#adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top {
+    background-color: rgba(255, 255, 255, 0.15);
+    background-color: var(--bbe-menu-highlight, rgba(255, 255, 255, 0.15));
+}
+
+/* Use an outline where forced colors suppress background tints. */
+@media (forced-colors: active) {
+    #adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top,
+    #adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top {
+        outline: 1px solid currentColor;
+        outline-offset: -1px;
+    }
+}
+
 #adminmenu #menu-posts-bbe_suite > a.menu-top,
 #adminmenu #toplevel_page_bbe-bookings > a.menu-top {
     position: relative;
