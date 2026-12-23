@@ -130,6 +130,15 @@ class BBE_Admin {
                 wp_add_inline_style('bbe-admin-menu', $menu_css);
             }
         }
+
+        // Use the saved brand accent for the menu borders, falling back to
+        // the plugin's default if the stored value is missing or invalid.
+        $accent = $this->plugin->settings->get('brand_accent', '#2c3b91');
+        $accent = is_string($accent) ? sanitize_hex_color($accent) : '';
+        if (!$accent) {
+            $accent = '#2c3b91';
+        }
+        wp_add_inline_style('bbe-admin-menu', '#adminmenu { --bbe-menu-brand: ' . $accent . '; }');
     }
 
     /**

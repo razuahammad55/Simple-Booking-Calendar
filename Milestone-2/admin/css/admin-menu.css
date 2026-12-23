@@ -4,34 +4,38 @@
 }
 
 #adminmenu > #toplevel_page_bbe-bookings {
+    margin-top: 8px;
     margin-bottom: 16px;
 }
 
 /* The tint follows the text color when supported, with a simple fallback. */
 #adminmenu {
-    --bbe-menu-highlight: rgba(255, 255, 255, 0.2);
+    --bbe-menu-highlight: rgba(255, 255, 255, 0.15);
 }
 
-@supports (background-color: color-mix(in srgb, currentColor 20%, transparent)) {
+@supports (background-color: color-mix(in srgb, currentColor 15%, transparent)) {
     #adminmenu {
-        --bbe-menu-highlight: color-mix(in srgb, currentColor 20%, transparent);
+        --bbe-menu-highlight: color-mix(in srgb, currentColor 15%, transparent);
     }
 }
 
 body.admin-color-light #adminmenu {
-    --bbe-menu-highlight: rgba(0, 0, 0, 0.2);
+    --bbe-menu-highlight: rgba(0, 0, 0, 0.15);
 }
 
 /* Keep sufficient contrast against the coffee scheme's lighter text. */
 body.admin-color-coffee #adminmenu {
-    --bbe-menu-highlight: rgba(255, 255, 255, 0.15);
+    --bbe-menu-highlight: rgba(255, 255, 255, 0.12);
 }
 
 /* Darken lighter palettes so the highlight does not reduce text contrast. */
-body.admin-color-blue #adminmenu,
+body.admin-color-blue #adminmenu {
+    --bbe-menu-highlight: rgba(0, 0, 0, 0.28);
+}
+
 body.admin-color-ocean #adminmenu,
 body.admin-color-sunrise #adminmenu {
-    --bbe-menu-highlight: rgba(0, 0, 0, 0.3);
+    --bbe-menu-highlight: rgba(0, 0, 0, 0.25);
 }
 
 /*
@@ -40,8 +44,8 @@ body.admin-color-sunrise #adminmenu {
  */
 #adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(:hover):not(:focus-within) > a.menu-top:not(.wp-has-current-submenu):not(.current),
 #adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(:hover):not(:focus-within) > a.menu-top:not(.wp-has-current-submenu):not(.current) {
-    background-color: rgba(255, 255, 255, 0.2);
-    background-color: var(--bbe-menu-highlight, rgba(255, 255, 255, 0.2));
+    background-color: rgba(255, 255, 255, 0.15);
+    background-color: var(--bbe-menu-highlight, rgba(255, 255, 255, 0.15));
 }
 
 /* Use an outline where forced colors suppress background tints. */
@@ -58,18 +62,22 @@ body.admin-color-sunrise #adminmenu {
     position: relative;
 }
 
+/* An inset-safe border keeps WordPress's focus rings and submenu arrows. */
 #adminmenu #menu-posts-bbe_suite > a.menu-top::before,
 #adminmenu #toplevel_page_bbe-bookings > a.menu-top::before {
     content: "";
     position: absolute;
-    top: 6px;
-    bottom: 6px;
+    top: 0;
+    right: 0;
+    bottom: 0;
     left: 0;
     box-sizing: border-box;
-    width: 3px;
-    /* Borders remain visible in forced-color/high-contrast mode. */
-    border-left: 3px solid currentColor;
-    border-radius: 0 2px 2px 0;
+    border: 2px solid #2c3b91;
+    border-color: var(--bbe-menu-brand, #2c3b91);
+    border-radius: 3px;
+    /* A subtle outer edge keeps dark brand colours visible on dark menus. */
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+    box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent);
     pointer-events: none;
 }
 
@@ -77,13 +85,4 @@ body.admin-color-sunrise #adminmenu {
 #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image::before,
 #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image::before {
     color: inherit;
-}
-
-.rtl #adminmenu #menu-posts-bbe_suite > a.menu-top::before,
-.rtl #adminmenu #toplevel_page_bbe-bookings > a.menu-top::before {
-    left: auto;
-    right: 0;
-    border-left: 0;
-    border-right: 3px solid currentColor;
-    border-radius: 2px 0 0 2px;
 }
