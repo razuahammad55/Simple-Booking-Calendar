@@ -1,25 +1,30 @@
 /* Give the two Bluebird menus some breathing room as a group. */
 #adminmenu > #menu-posts-bbe_suite {
-    margin-top: 10px;
+    margin-top: 16px;
 }
 
 #adminmenu > #toplevel_page_bbe-bookings {
-    margin-bottom: 10px;
+    margin-bottom: 16px;
 }
 
 /* The tint follows the text color when supported, with a simple fallback. */
 #adminmenu {
-    --bbe-menu-highlight: rgba(255, 255, 255, 0.15);
+    --bbe-menu-highlight: rgba(255, 255, 255, 0.2);
 }
 
-@supports (background-color: color-mix(in srgb, currentColor 15%, transparent)) {
+@supports (background-color: color-mix(in srgb, currentColor 20%, transparent)) {
     #adminmenu {
-        --bbe-menu-highlight: color-mix(in srgb, currentColor 15%, transparent);
+        --bbe-menu-highlight: color-mix(in srgb, currentColor 20%, transparent);
     }
 }
 
 body.admin-color-light #adminmenu {
-    --bbe-menu-highlight: rgba(0, 0, 0, 0.15);
+    --bbe-menu-highlight: rgba(0, 0, 0, 0.2);
+}
+
+/* Keep sufficient contrast against the coffee scheme's lighter text. */
+body.admin-color-coffee #adminmenu {
+    --bbe-menu-highlight: rgba(255, 255, 255, 0.15);
 }
 
 /* Darken lighter palettes so the highlight does not reduce text contrast. */
@@ -30,19 +35,19 @@ body.admin-color-sunrise #adminmenu {
 }
 
 /*
- * Tint only inactive items. Active, open, hovered and focused items keep their
- * native WordPress backgrounds.
+ * Tint inactive items, including menus opened without being selected. Active,
+ * hovered and focused items keep their native WordPress backgrounds.
  */
-#adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top,
-#adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top {
-    background-color: rgba(255, 255, 255, 0.15);
-    background-color: var(--bbe-menu-highlight, rgba(255, 255, 255, 0.15));
+#adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(:hover):not(:focus-within) > a.menu-top:not(.wp-has-current-submenu):not(.current),
+#adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(:hover):not(:focus-within) > a.menu-top:not(.wp-has-current-submenu):not(.current) {
+    background-color: rgba(255, 255, 255, 0.2);
+    background-color: var(--bbe-menu-highlight, rgba(255, 255, 255, 0.2));
 }
 
 /* Use an outline where forced colors suppress background tints. */
 @media (forced-colors: active) {
-    #adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top,
-    #adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(.wp-menu-open):not(.selected):not(:hover):not(:focus-within) > a.menu-top {
+    #adminmenu #menu-posts-bbe_suite:not(.wp-has-current-submenu):not(.current):not(.opensub):not(:hover):not(:focus-within) > a.menu-top:not(.wp-has-current-submenu):not(.current),
+    #adminmenu #toplevel_page_bbe-bookings:not(.wp-has-current-submenu):not(.current):not(.opensub):not(:hover):not(:focus-within) > a.menu-top:not(.wp-has-current-submenu):not(.current) {
         outline: 1px solid currentColor;
         outline-offset: -1px;
     }

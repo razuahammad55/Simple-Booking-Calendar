@@ -121,6 +121,15 @@ class BBE_Admin {
         $css_file = BBE_PLUGIN_DIR . 'admin/css/admin-menu.css';
 
         wp_enqueue_style('bbe-admin-menu', BBE_PLUGIN_URL . 'admin/css/admin-menu.css', array(), BBE_VERSION . '.' . (file_exists($css_file) ? filemtime($css_file) : 0));
+
+        // Keep a fresh copy in the admin page as a fallback for stale CSS caches.
+        // The linked stylesheet remains available if inline styles are blocked.
+        if (is_readable($css_file)) {
+            $menu_css = file_get_contents($css_file);
+            if ($menu_css !== false && $menu_css !== '') {
+                wp_add_inline_style('bbe-admin-menu', $menu_css);
+            }
+        }
     }
 
     /**
