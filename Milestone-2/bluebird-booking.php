@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.5.2
+ * Version: 1.5.3
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -36,8 +36,8 @@ define('BBE_BRAND', 'Bluebird Booking');   // Label shown in the admin UI.
 define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-0001.
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
-// Core constants.
-define('BBE_VERSION', '1.5.2');
+// Keep this version in sync with the plugin header and bump both for each update.
+define('BBE_VERSION', '1.5.3');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
