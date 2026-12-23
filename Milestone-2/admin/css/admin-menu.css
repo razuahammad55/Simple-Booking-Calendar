@@ -1,0 +1,35 @@
+/* Keep the Bluebird menus easy to spot without overriding admin color schemes. */
+#adminmenu #menu-posts-bbe_suite > a.menu-top,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top {
+    position: relative;
+}
+
+#adminmenu #menu-posts-bbe_suite > a.menu-top::before,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 0;
+    box-sizing: border-box;
+    width: 3px;
+    /* Borders remain visible in forced-color/high-contrast mode. */
+    border-left: 3px solid currentColor;
+    border-radius: 0 2px 2px 0;
+    pointer-events: none;
+}
+
+/* Icons follow the menu text, including the selected and hover colors. */
+#adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image::before,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image::before {
+    color: inherit;
+}
+
+.rtl #adminmenu #menu-posts-bbe_suite > a.menu-top::before,
+.rtl #adminmenu #toplevel_page_bbe-bookings > a.menu-top::before {
+    left: auto;
+    right: 0;
+    border-left: 0;
+    border-right: 3px solid currentColor;
+    border-radius: 2px 0 0 2px;
+}

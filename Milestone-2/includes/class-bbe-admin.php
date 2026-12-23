@@ -18,6 +18,9 @@ class BBE_Admin {
         $this->plugin = $plugin;
 
         add_action('admin_menu', array($this, 'register_menu'));
+        add_filter('custom_menu_order', '__return_true');
+        add_filter('menu_order', array($this, 'order_admin_menu'), 999);
+        add_action('admin_enqueue_scripts', array($this, 'enqueue_menu_styles'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
     }
 
@@ -41,6 +44,83 @@ class BBE_Admin {
 
         // The Suites CPT already appears from registration; add Settings last.
         add_submenu_page('bbe-bookings', __('Settings', 'bluebird-booking'), __('Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
+    }
+
+    /**
+     * Keep the visible Bluebird menus together immediately after Pages.
+     *
+     * Other menu items retain their relative order, and missing items are not
+     * added. If Pages is unavailable, leave the existing order unchanged.
+     *
+     * @param array $menu_order Top-level menu slugs.
+     * @return array
+     */
+    public function order_admin_menu($menu_order) {
+        if (!is_array($menu_order)) {
+            return $menu_order;
+        }
+
+        // Other plugins may return a partial order. WordPress still displays
+        // unlisted items afterwards, in their original order.
+        global $menu;
+        $available_menus = $menu_order;
+        if (!empty($menu) && is_array($menu)) {
+            $available_menus = array();
+            foreach ($menu as $menu_item) {
+                if (isset($menu_item[2]) && (is_string($menu_item[2]) || is_int($menu_item[2]))) {
+                    $available_menus[] = $menu_item[2];
+                }
+            }
+        }
+
+        if (!in_array('edit.php?post_type=page', $available_menus, true)) {
+            return $menu_order;
+        }
+
+        $bluebird_menus = array('edit.php?post_type=' . BBE_POST_TYPE, 'bbe-bookings');
+        $visible_menus = array();
+        foreach ($bluebird_menus as $menu_slug) {
+            if (in_array($menu_slug, $available_menus, true)) {
+                $visible_menus[] = $menu_slug;
+            }
+        }
+
+        if (!$visible_menus) {
+            return $menu_order;
+        }
+
+        // Append unlisted menus as WordPress would, retaining the order of
+        // their last occurrence just like its default slug-position map.
+        $default_menus = array_reverse(array_unique(array_reverse($available_menus)));
+        foreach ($default_menus as $menu_slug) {
+            if (!in_array($menu_slug, $menu_order, true)) {
+                $menu_order[] = $menu_slug;
+            }
+        }
+
+        $ordered = array();
+        foreach ($menu_order as $menu_slug) {
+            if (in_array($menu_slug, $bluebird_menus, true)) {
+                continue;
+            }
+            $ordered[] = $menu_slug;
+            if ($menu_slug === 'edit.php?post_type=page') {
+                foreach ($visible_menus as $visible_menu) {
+                    $ordered[] = $visible_menu;
+                }
+            }
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * Keep the sidebar accents visible throughout wp-admin, not on the site.
+     */
+    public function enqueue_menu_styles() {
+        $css_file = BBE_PLUGIN_DIR . 'admin/css/admin-menu.css';
+
+        wp_enqueue_style('bbe-admin-menu', BBE_PLUGIN_URL . 'admin/css/admin-menu.css', array(), BBE_VERSION . '.' . (file_exists($css_file) ? filemtime($css_file) : 0));
     }
 
     /**

@@ -17,12 +17,13 @@ class BBE_CPT {
     /** @var Bluebird_Booking */
     private $plugin;
 
-    const META_GALLERY    = '_bbe_gallery';
-    const META_AMENITIES  = '_bbe_amenities';
-    const META_BEDS       = '_bbe_beds';
-    const META_BATHROOMS  = '_bbe_bathrooms';
-    const META_SUITE_SIZE = '_bbe_suite_size_sqft';
-    const META_RATE       = '_bbe_nightly_rate';
+    const META_GALLERY        = '_bbe_gallery';
+    const META_AMENITIES      = '_bbe_amenities';
+    const META_BEDROOMS_UNSET = '_bbe_bedrooms_unset';
+    const META_BEDS           = '_bbe_beds';
+    const META_BATHROOMS      = '_bbe_bathrooms';
+    const META_SUITE_SIZE     = '_bbe_suite_size_sqft';
+    const META_RATE           = '_bbe_nightly_rate';
 
     public function __construct($plugin) {
         $this->plugin = $plugin;
@@ -139,7 +140,11 @@ class BBE_CPT {
         wp_nonce_field('bbe_suite_save', 'bbe_details_nonce');
 
         $property   = $this->plugin->properties->get_by_post_id($post->ID);
-        $bedrooms   = $property ? intval($property->bedrooms) : 0;
+        $bedrooms   = $property ? intval($property->bedrooms) : '';
+        // Preserve saved zeroes unless the field was intentionally left blank.
+        if ($bedrooms === 0 && get_post_meta($post->ID, self::META_BEDROOMS_UNSET, true) === '1') {
+            $bedrooms = '';
+        }
         $beds       = get_post_meta($post->ID, self::META_BEDS, true);
         $bathrooms  = get_post_meta($post->ID, self::META_BATHROOMS, true);
         $suite_size = get_post_meta($post->ID, self::META_SUITE_SIZE, true);
@@ -151,8 +156,7 @@ class BBE_CPT {
                 <div class="bbe-mb-field">
                     <label for="bbe_bedrooms"><?php esc_html_e('Number of Bedrooms', 'bluebird-booking'); ?></label>
                     <input type="number" id="bbe_bedrooms" name="bbe_bedrooms" min="0" step="1"
-                           class="widefat" value="<?php echo esc_attr($bedrooms); ?>"
-                           placeholder="<?php esc_attr_e('0', 'bluebird-booking'); ?>">
+                           class="widefat" value="<?php echo esc_attr($bedrooms); ?>">
                     <p class="bbe-mb-help"><?php esc_html_e('Enter number of bedrooms (whole numbers only).', 'bluebird-booking'); ?></p>
                 </div>
 
@@ -437,7 +441,9 @@ class BBE_CPT {
             update_post_meta($post_id, self::META_GALLERY, implode(',', $ids));
         }
 
-        // Ensure the property record exists.
+        // Ensure the property record exists. A newly created record starts with
+        // no bedroom count even if this is a partial save without that field.
+        $property_existed = (bool) $this->plugin->properties->get_by_post_id($post_id);
         $property_id = $this->plugin->properties->save_from_post($post_id, $post->post_title);
 
         // Bookable config. Only fields that were actually posted are updated,
@@ -450,8 +456,18 @@ class BBE_CPT {
             'sort_order' => intval($post->menu_order),
         );
 
-        if (isset($_POST['bbe_bedrooms'])) {
-            $config['bedrooms'] = max(0, intval($_POST['bbe_bedrooms']));
+        if (isset($_POST['bbe_bedrooms']) && is_scalar($_POST['bbe_bedrooms'])) {
+            $bedrooms_input = trim((string) wp_unslash($_POST['bbe_bedrooms']));
+            // The property table stores zero for an empty value; keep a marker
+            // so an intentionally blank field stays blank after saving.
+            if ($bedrooms_input === '') {
+                update_post_meta($post_id, self::META_BEDROOMS_UNSET, '1');
+            } else {
+                delete_post_meta($post_id, self::META_BEDROOMS_UNSET);
+            }
+            $config['bedrooms'] = max(0, intval($bedrooms_input));
+        } elseif (!$property_existed && $property_id) {
+            update_post_meta($post_id, self::META_BEDROOMS_UNSET, '1');
         }
 
         if (isset($_POST['bbe_max_guests'])) {
