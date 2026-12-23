@@ -1,0 +1,258 @@
+<?php
+/**
+ * Properties (suites) model.
+ *
+ * The CPT is the source of truth for the *content* of a suite (name,
+ * description, photo). This class holds the bookable configuration:
+ * capacity and the numeric ID that bookings and blocked dates point at.
+ *
+ * @package Bluebird_Booking
+ */
+
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+class BBE_Properties {
+
+    /** @var Bluebird_Booking */
+    private $plugin;
+
+    /** @var string */
+    public $table;
+
+    public function __construct($plugin) {
+        $this->plugin = $plugin;
+        $this->table  = $plugin->db->properties_table;
+    }
+
+    /**
+     * Create or update the property record for a CPT post.
+     *
+     * @param int    $post_id Suite post ID.
+     * @param string $name    Suite name.
+     * @return int Property ID.
+     */
+    public function save_from_post($post_id, $name = '') {
+        global $wpdb;
+
+        $post_id = intval($post_id);
+        $name    = $name !== '' ? $name : get_the_title($post_id);
+        $slug    = get_post_field('post_name', $post_id);
+        if (!$slug) {
+            $slug = 'suite-' . $post_id;
+        }
+
+        $existing = $this->get_by_post_id($post_id);
+
+        if ($existing) {
+            $wpdb->update(
+                $this->table,
+                array('name' => $name, 'slug' => $slug),
+                array('post_id' => $post_id),
+                array('%s', '%s'),
+                array('%d')
+            );
+
+            // Slug collisions on rename: fall back to the unique-safe slug.
+            if ($wpdb->last_error) {
+                $wpdb->update(
+                    $this->table,
+                    array('name' => $name, 'slug' => $slug . '-' . $post_id),
+                    array('post_id' => $post_id),
+                    array('%s', '%s'),
+                    array('%d')
+                );
+            }
+
+            return intval($existing->id);
+        }
+
+        $slug = $this->unique_slug($slug);
+        $wpdb->insert(
+            $this->table,
+            array(
+                'post_id'    => $post_id,
+                'name'       => $name,
+                'slug'       => $slug,
+                'sort_order' => intval(get_post_field('menu_order', $post_id)),
+            ),
+            array('%d', '%s', '%s', '%d')
+        );
+
+        return intval($wpdb->insert_id);
+    }
+
+    /**
+     * Make a slug unique across properties.
+     */
+    private function unique_slug($slug, $ignore_id = 0) {
+        global $wpdb;
+
+        $base = sanitize_title($slug) ?: 'suite';
+        $try  = $base;
+        $i    = 2;
+
+        while (true) {
+            $found = $wpdb->get_var(
+                $wpdb->prepare(
+                    "SELECT id FROM {$this->table} WHERE slug = %s AND id != %d",
+                    $try,
+                    intval($ignore_id)
+                )
+            );
+            if (!$found) {
+                return $try;
+            }
+            $try = $base . '-' . $i;
+            $i++;
+        }
+    }
+
+    /**
+     * Get a property by ID.
+     */
+    public function get($property_id) {
+        global $wpdb;
+
+        return $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$this->table} WHERE id = %d", intval($property_id))
+        );
+    }
+
+    /**
+     * Get a property by CPT post ID.
+     */
+    public function get_by_post_id($post_id) {
+        global $wpdb;
+
+        return $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$this->table} WHERE post_id = %d", intval($post_id))
+        );
+    }
+
+    /**
+     * Get a property by slug (used by the shortcode).
+     */
+    public function get_by_slug($slug) {
+        global $wpdb;
+
+        return $wpdb->get_row(
+            $wpdb->prepare("SELECT * FROM {$this->table} WHERE slug = %s", sanitize_title($slug))
+        );
+    }
+
+    /**
+     * All properties.
+     *
+     * Every suite is bookable unless a date is booked or blocked.
+     */
+    public function get_all() {
+        global $wpdb;
+
+        return $wpdb->get_results("SELECT * FROM {$this->table} ORDER BY sort_order ASC, id ASC");
+    }
+
+    /**
+     * The default property (first suite by sort order).
+     */
+    public function get_default() {
+        $all = $this->get_all();
+
+        return !empty($all) ? $all[0] : null;
+    }
+
+    /**
+     * Resolve a property from mixed input: ID, slug, or empty (default).
+     *
+     * @param mixed $identifier Numeric ID, slug, or '' for default.
+     * @return object|null
+     */
+    public function resolve($identifier) {
+        if (is_object($identifier) && isset($identifier->id)) {
+            return $identifier;
+        }
+
+        if (is_numeric($identifier) && intval($identifier) > 0) {
+            $prop = $this->get(intval($identifier));
+            if ($prop) {
+                return $prop;
+            }
+        }
+
+        if (is_string($identifier) && $identifier !== '') {
+            $prop = $this->get_by_slug($identifier);
+            if ($prop) {
+                return $prop;
+            }
+        }
+
+        return $this->get_default();
+    }
+
+    /**
+     * Update bookable settings for a property.
+     */
+    public function update($property_id, $data) {
+        global $wpdb;
+
+        $fields = array();
+        $format = array();
+
+        if (isset($data['name'])) {
+            $fields['name'] = sanitize_text_field($data['name']);
+            $format[] = '%s';
+        }
+        if (isset($data['max_guests'])) {
+            $fields['max_guests'] = max(1, intval($data['max_guests']));
+            $format[] = '%d';
+        }
+        if (isset($data['min_nights'])) {
+            $fields['min_nights'] = max(1, intval($data['min_nights']));
+            $format[] = '%d';
+        }
+        if (isset($data['bedrooms'])) {
+            $fields['bedrooms'] = max(0, intval($data['bedrooms']));
+            $format[] = '%d';
+        }
+        if (isset($data['sort_order'])) {
+            $fields['sort_order'] = intval($data['sort_order']);
+            $format[] = '%d';
+        }
+        if (isset($data['slug'])) {
+            $fields['slug'] = $this->unique_slug(sanitize_title($data['slug']), $property_id);
+            $format[] = '%s';
+        }
+
+        if (empty($fields)) {
+            return false;
+        }
+
+        return $wpdb->update($this->table, $fields, array('id' => intval($property_id)), $format, array('%d'));
+    }
+
+    /**
+     * Delete a property and every row that belongs to it.
+     */
+    public function delete($property_id) {
+        global $wpdb;
+
+        $property_id = intval($property_id);
+
+        $wpdb->delete($this->plugin->db->bookings_table, array('property_id' => $property_id), array('%d'));
+        $wpdb->delete($this->plugin->db->blocked_table, array('property_id' => $property_id), array('%d'));
+
+        return $wpdb->delete($this->table, array('id' => $property_id), array('%d'));
+    }
+
+    /**
+     * The public booking key used in shortcodes (slug).
+     */
+    public function get_public_key($property) {
+        if (!is_object($property)) {
+            return '';
+        }
+
+        return !empty($property->slug) ? $property->slug : (string) $property->id;
+    }
+}
