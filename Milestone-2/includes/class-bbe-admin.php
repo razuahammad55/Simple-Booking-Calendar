@@ -20,6 +20,7 @@ class BBE_Admin {
         add_action('admin_menu', array($this, 'register_menu'));
         add_filter('custom_menu_order', '__return_true');
         add_filter('menu_order', array($this, 'order_admin_menu'), 999);
+        add_filter('admin_body_class', array($this, 'menu_color_scheme_class'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_menu_styles'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
     }
@@ -34,7 +35,7 @@ class BBE_Admin {
             'manage_options',
             'bbe-bookings',
             array($this, 'render_bookings_page'),
-            'dashicons-calendar-alt',
+            BBE_Menu_Icons::menu_icon('bookings'),
             29
         );
 
@@ -115,6 +116,21 @@ class BBE_Admin {
     }
 
     /**
+     * WordPress 7.1 darkened the selected backgrounds in its color schemes.
+     * Mark older admin screens so icon colors remain legible on both palettes.
+     *
+     * @param string $classes Existing admin body classes.
+     * @return string
+     */
+    public function menu_color_scheme_class($classes) {
+        global $wp_version;
+        if (version_compare($wp_version, '7.1', '<')) {
+            $classes .= ' bbe-legacy-menu-colors';
+        }
+        return $classes;
+    }
+
+    /**
      * Keep the sidebar accents visible throughout wp-admin, not on the site.
      */
     public function enqueue_menu_styles() {
@@ -139,6 +155,13 @@ class BBE_Admin {
             $accent = '#2c3b91';
         }
         wp_add_inline_style('bbe-admin-menu', '#adminmenu { --bbe-menu-brand: ' . $accent . '; }');
+
+        // Before WordPress 7.2 the same SVGs are drawn as masks over the
+        // existing Dashicons, which remain available as a no-CSS fallback.
+        $icon_styles = BBE_Menu_Icons::fallback_styles();
+        if ($icon_styles !== '') {
+            wp_add_inline_style('bbe-admin-menu', $icon_styles);
+        }
     }
 
     /**
