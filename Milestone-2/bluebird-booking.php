@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.5.3
+ * Version: 1.5.4
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.5.3');
+define('BBE_VERSION', '1.5.4');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -56,6 +56,7 @@ define('BBE_SUITE_LABEL_PLURAL', 'Suites');
 define('BBE_SUITE_SLUG', 'suites');
 
 // Include required classes.
+require_once BBE_PLUGIN_DIR . 'includes/class-bbe-menu-icons.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-activator.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-deactivator.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-database.php';
@@ -131,6 +132,7 @@ final class Bluebird_Booking {
         register_deactivation_hook(BBE_PLUGIN_FILE, array('BBE_Deactivator', 'deactivate'));
 
         add_action('plugins_loaded', array($this, 'load_textdomain'));
+        add_action('init', array('BBE_Menu_Icons', 'register_icons'), 1);
         add_action('init', array($this, 'register_ajax_handlers'));
     }
 

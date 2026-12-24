@@ -81,8 +81,140 @@ body.admin-color-sunrise #adminmenu {
     pointer-events: none;
 }
 
-/* Icons follow the menu text, including the selected and hover colors. */
+/* Both WordPress 7.2's SVG wrapper and older Dashicons follow menu text. */
+#adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image,
 #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image::before,
 #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image::before {
     color: inherit;
+}
+
+/* Quiet blue and gold accents complement the existing brand-colored borders. */
+#adminmenu {
+    --bbe-icon-blue: #9bdcf4;
+    --bbe-icon-gold: #f7d08f;
+    --bbe-icon-active-blue: #9bdcf4;
+    --bbe-icon-active-gold: #f7d08f;
+}
+
+body.admin-color-light #adminmenu {
+    --bbe-icon-blue: #285c76;
+    --bbe-icon-gold: #805a2e;
+}
+
+/* Blend with the menu text so the colors adapt to WordPress color schemes. */
+@supports (color: color-mix(in srgb, currentColor 60%, #12b7ec)) {
+    #adminmenu,
+    body.admin-color-light #adminmenu {
+        --bbe-icon-blue: color-mix(in srgb, currentColor 60%, #12b7ec);
+        --bbe-icon-gold: color-mix(in srgb, currentColor 60%, #f3a92d);
+        --bbe-icon-active-blue: color-mix(in srgb, currentColor 60%, #12b7ec);
+        --bbe-icon-active-gold: color-mix(in srgb, currentColor 60%, #f3a92d);
+    }
+}
+
+/* Before WordPress 7.1 these schemes used lighter active backgrounds. */
+body.bbe-legacy-menu-colors.admin-color-light #adminmenu,
+body.bbe-legacy-menu-colors.admin-color-coffee #adminmenu,
+body.bbe-legacy-menu-colors.admin-color-ectoplasm #adminmenu,
+body.bbe-legacy-menu-colors.admin-color-midnight #adminmenu,
+body.bbe-legacy-menu-colors.admin-color-ocean #adminmenu,
+body.bbe-legacy-menu-colors.admin-color-sunrise #adminmenu {
+    --bbe-icon-active-blue: #092f54;
+    --bbe-icon-active-gold: #4b2a05;
+}
+
+#adminmenu #menu-posts-bbe_suite.wp-has-current-submenu > a.menu-top .wp-menu-image,
+#adminmenu #menu-posts-bbe_suite.current > a.menu-top .wp-menu-image,
+#adminmenu #menu-posts-bbe_suite.opensub > a.menu-top .wp-menu-image,
+#adminmenu #menu-posts-bbe_suite:hover > a.menu-top .wp-menu-image,
+#adminmenu #menu-posts-bbe_suite > a.menu-top:focus .wp-menu-image,
+#adminmenu #toplevel_page_bbe-bookings.wp-has-current-submenu > a.menu-top .wp-menu-image,
+#adminmenu #toplevel_page_bbe-bookings.current > a.menu-top .wp-menu-image,
+#adminmenu #toplevel_page_bbe-bookings.opensub > a.menu-top .wp-menu-image,
+#adminmenu #toplevel_page_bbe-bookings:hover > a.menu-top .wp-menu-image,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top:focus .wp-menu-image {
+    --bbe-icon-blue: var(--bbe-icon-active-blue);
+    --bbe-icon-gold: var(--bbe-icon-active-gold);
+}
+
+/* WordPress 7.2 renders our registered icons as actual inline SVGs. */
+#adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.svg-icon svg,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.svg-icon svg {
+    fill: none;
+    pointer-events: none;
+}
+
+#adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.svg-icon svg path:first-of-type,
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.svg-icon svg path:nth-of-type(2) {
+    stroke: var(--bbe-icon-blue);
+}
+
+#adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.svg-icon svg path:nth-of-type(2),
+#adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.svg-icon svg path:first-of-type {
+    stroke: var(--bbe-icon-gold);
+}
+
+/*
+ * Older WordPress versions use the same bundled SVGs as CSS masks. If masks
+ * or inline styles are unavailable, the original Dashicons remain visible.
+ */
+@supports (mask-image: linear-gradient(#000, #000)) or (-webkit-mask-image: linear-gradient(#000, #000)) {
+    #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.dashicons-building::before,
+    #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.dashicons-calendar-alt::before {
+        display: inline-block;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        margin: 5px auto;
+        font-size: 20px;
+        line-height: 24px;
+        pointer-events: none;
+        -webkit-mask-position: center;
+        mask-position: center;
+        -webkit-mask-repeat: no-repeat;
+        mask-repeat: no-repeat;
+        -webkit-mask-size: contain;
+        mask-size: contain;
+    }
+
+    #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.dashicons-building::before {
+        content: var(--bbe-suites-content, "\f512");
+        background-image: var(--bbe-suites-paint, none);
+        -webkit-mask-image: var(--bbe-suites-mask, none);
+        mask-image: var(--bbe-suites-mask, none);
+    }
+
+    #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.dashicons-calendar-alt::before {
+        content: var(--bbe-bookings-content, "\f508");
+        background-image: var(--bbe-bookings-paint, none);
+        -webkit-mask-image: var(--bbe-bookings-mask, none);
+        mask-image: var(--bbe-bookings-mask, none);
+    }
+}
+
+/* Masks and background gradients may be suppressed in forced-color modes. */
+@media (forced-colors: active) {
+    #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.svg-icon svg path:first-of-type,
+    #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.svg-icon svg path:nth-of-type(2),
+    #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.svg-icon svg path:first-of-type,
+    #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.svg-icon svg path:nth-of-type(2) {
+        stroke: currentColor;
+    }
+
+    #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.dashicons-building::before,
+    #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.dashicons-calendar-alt::before {
+        background-image: none;
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+
+    #adminmenu #menu-posts-bbe_suite > a.menu-top .wp-menu-image.dashicons-building::before {
+        content: "\f512";
+    }
+
+    #adminmenu #toplevel_page_bbe-bookings > a.menu-top .wp-menu-image.dashicons-calendar-alt::before {
+        content: "\f508";
+    }
 }

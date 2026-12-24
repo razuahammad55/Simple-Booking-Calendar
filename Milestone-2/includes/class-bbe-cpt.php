@@ -65,7 +65,7 @@ class BBE_CPT {
             'public'             => true,
             'has_archive'        => true,
             'rewrite'            => array('slug' => sanitize_title($slug), 'with_front' => false),
-            'menu_icon'          => 'dashicons-building',
+            'menu_icon'          => BBE_Menu_Icons::menu_icon('suites'),
             'menu_position'      => 29,
             'supports'           => array('title', 'editor', 'thumbnail', 'excerpt', 'page-attributes'),
             // The suite editor is built from classic meta boxes (rate and
