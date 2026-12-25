@@ -32,12 +32,16 @@ trigger for `wp-cron.php`. Airbnb and Vrbo fetch the export on their own
 schedules, so changes and cancellations are not instantaneous. Even with all
 connections configured, polling delays and provider behavior can result in
 double bookings. Monitor all calendars and handle urgent bookings manually.
+A worker stalled across the five-minute lock-recovery window can also race a
+replacement sync and leave an older snapshot in place until a later successful
+sync. Check the calendars after prolonged server stalls.
 
 Imports require PHP cURL, working DNS and direct outbound HTTP/HTTPS access. To
 protect against unsafe destinations and DNS rebinding, the validated address
 is pinned for each request and redirect. A connection that must use an HTTP
 proxy cannot be pinned this way, so imports fail safely instead of bypassing
-the proxy. HTTPS redirects to HTTP are rejected. The importer requests an
+the proxy. HTTP feeds are unencrypted; prefer HTTPS when available. HTTPS
+redirects to HTTP are rejected. The importer requests an
 uncompressed response and rejects servers that insist on content encoding, to
 keep response processing bounded. A failed import retains the previous
 snapshot as described below.
