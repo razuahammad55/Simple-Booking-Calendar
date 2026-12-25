@@ -103,8 +103,9 @@ class BBE_Availability {
         $block_start = gmdate('Y-m-d', strtotime($check_in . ' -2 days'));
         $block_end   = gmdate('Y-m-d', strtotime($check_out . ' +2 days'));
         $blocks = $this->plugin->db->get_blocked_dates($block_start, $block_end, $property_id);
-        // External snapshots are kept separately from owner-managed blocks.
-        $blocks = array_merge((array) $blocks, $this->plugin->calendar_sync->get_imported_blocks($property, $block_start, $block_end));
+        // Preserve 1.5.5 snapshots until the original importer replaces them,
+        // and close unknown dates for new or changed calendar connections.
+        $blocks = array_merge((array) $blocks, $this->plugin->ical_sync->pending_blocks($property, $block_start, $block_end));
 
         foreach ($blocks as $block) {
             if ($this->ranges_collide($block->start_date, $block->end_date, $check_in, $check_out, $turnover)) {
@@ -191,7 +192,7 @@ class BBE_Availability {
 
         $bookings = $this->plugin->db->get_bookings_in_range($range_start, $range_end, $property_id);
         $blocked  = $this->plugin->db->get_blocked_dates($range_start, $range_end, $property_id);
-        $blocked  = array_merge((array) $blocked, $this->plugin->calendar_sync->get_imported_blocks($property, $range_start, $range_end));
+        $blocked  = array_merge((array) $blocked, $this->plugin->ical_sync->pending_blocks($property, $range_start, $range_end));
 
         // Rejected and cancelled requests do not occupy nights.
         $non_blocking = $this->plugin->db->non_blocking_statuses();

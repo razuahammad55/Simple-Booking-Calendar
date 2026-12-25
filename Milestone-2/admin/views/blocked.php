@@ -75,9 +75,18 @@ $current = isset($_GET['property']) ? intval($_GET['property']) : 0;
                             <td><?php echo esc_html(date_i18n($date_format, strtotime($block->start_date))); ?></td>
                             <td><?php echo esc_html(date_i18n($date_format, strtotime($block->end_date))); ?></td>
                             <td class="bbe-ta-c"><?php echo esc_html($nights); ?></td>
-                            <td class="bbe-muted"><?php echo esc_html($block->reason !== '' ? $block->reason : '—'); ?></td>
+                            <td class="bbe-muted">
+                                <?php echo esc_html($block->reason !== '' ? $block->reason : '—'); ?>
+                                <?php if (isset($block->source) && $block->source !== 'manual') : ?>
+                                    <small><?php esc_html_e('(Imported)', 'bluebird-booking'); ?></small>
+                                <?php endif; ?>
+                            </td>
                             <td class="bbe-ta-r">
-                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-quiet bbe-btn-unblock" data-id="<?php echo esc_attr($block->id); ?>"><?php esc_html_e('Remove', 'bluebird-booking'); ?></button>
+                                <?php if (!isset($block->source) || $block->source === 'manual') : ?>
+                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-quiet bbe-btn-unblock" data-id="<?php echo esc_attr($block->id); ?>"><?php esc_html_e('Remove', 'bluebird-booking'); ?></button>
+                                <?php else : ?>
+                                    <a href="<?php echo esc_url(admin_url('admin.php?page=bbe-calendar-sync')); ?>"><?php esc_html_e('Manage connection', 'bluebird-booking'); ?></a>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

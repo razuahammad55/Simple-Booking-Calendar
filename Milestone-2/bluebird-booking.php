@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.5.5
+ * Version: 1.5.6
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.5.5');
+define('BBE_VERSION', '1.5.6');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -68,12 +68,10 @@ require_once BBE_PLUGIN_DIR . 'includes/class-bbe-notifications.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-settings.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-admin.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-frontend.php';
-require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/vendor/bootstrap.php';
-require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-lock.php';
-require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-parser.php';
-require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-export.php';
-require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-admin.php';
-require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-sync.php';
+// Calendar import/export is adapted from the original 1.5.1 implementation.
+require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-parser.php';
+require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-feed.php';
+require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-sync.php';
 
 /**
  * Main Bluebird Booking class.
@@ -112,8 +110,11 @@ final class Bluebird_Booking {
     /** @var BBE_Frontend */
     public $frontend;
 
-    /** @var BBE_Calendar_Sync */
-    public $calendar_sync;
+    /** @var BBE_Ical_Sync */
+    public $ical_sync;
+
+    /** @var BBE_Ical_Feed */
+    public $ical_feed;
 
     /**
      * Get single instance.
@@ -141,6 +142,8 @@ final class Bluebird_Booking {
         register_deactivation_hook(BBE_PLUGIN_FILE, array('BBE_Deactivator', 'deactivate'));
 
         add_action('plugins_loaded', array($this, 'load_textdomain'));
+        // Active plugins are often updated without being reactivated.
+        add_action('plugins_loaded', array($this, 'maybe_upgrade'));
         add_action('init', array('BBE_Menu_Icons', 'register_icons'), 1);
         add_action('init', array($this, 'register_ajax_handlers'));
     }
@@ -162,7 +165,14 @@ final class Bluebird_Booking {
         $this->settings    = new BBE_Settings($this);
         $this->frontend    = new BBE_Frontend($this);
         $this->admin       = new BBE_Admin($this);
-        $this->calendar_sync = new BBE_Calendar_Sync($this);
+        $this->ical_sync   = new BBE_Ical_Sync($this);
+        $this->ical_feed   = new BBE_Ical_Feed($this);
+        $this->ical_feed->init();
+    }
+
+    /** Upgrade the additive calendar schema and retain older connections. */
+    public function maybe_upgrade() {
+        $this->ical_sync->maybe_upgrade();
     }
 
     /**
@@ -191,6 +201,8 @@ final class Bluebird_Booking {
         add_action('wp_ajax_bbe_update_booking_status', array($this->admin, 'ajax_update_booking_status'));
         add_action('wp_ajax_bbe_delete_booking', array($this->admin, 'ajax_delete_booking'));
         add_action('wp_ajax_bbe_get_booking_details', array($this->admin, 'ajax_get_booking_details'));
+        add_action('wp_ajax_bbe_ical_sync_feed', array($this->admin, 'ajax_sync_feed'));
+        add_action('wp_ajax_bbe_ical_rotate_token', array($this->admin, 'ajax_rotate_token'));
         add_action('wp_ajax_bbe_create_booking', array($this->admin, 'ajax_create_booking'));
     }
 }

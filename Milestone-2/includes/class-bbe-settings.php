@@ -72,7 +72,9 @@ class BBE_Settings {
         $defaults  = $this->defaults();
         $existing  = get_option('bbe_settings', array());
         $existing  = is_array($existing) ? $existing : array();
-        $sanitized = array();
+        // Calendar settings live on their own page. Do not erase them, or
+        // other legacy settings, when this general form is saved.
+        $sanitized = $existing;
 
         foreach ($defaults as $key => $default_value) {
             if (!isset($input[$key])) {

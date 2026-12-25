@@ -18,6 +18,10 @@ class BBE_Activator {
         self::create_tables();
         self::set_default_options();
 
+        // The sync class registers the custom interval before activation.
+        if (class_exists('BBE_Ical_Sync')) {
+            BBE_Ical_Sync::schedule_events();
+        }
         flush_rewrite_rules();
     }
 
@@ -63,7 +67,8 @@ class BBE_Activator {
         ) $charset_collate;";
 
         // -----------------------------------------------------------------
-        // Manually blocked dates.
+        // The original 1.5.1 schema identifies imported blocks by source and
+        // UID. dbDelta adds these columns without replacing existing rows.
         // -----------------------------------------------------------------
         $table_blocked = $wpdb->prefix . $p . 'blocked_dates';
         $sql_blocked = "CREATE TABLE $table_blocked (
@@ -72,11 +77,16 @@ class BBE_Activator {
             start_date date NOT NULL,
             end_date date NOT NULL,
             reason text NOT NULL,
+            source varchar(40) NOT NULL DEFAULT 'manual',
+            external_uid varchar(191) NOT NULL DEFAULT '',
+            external_sequence int(11) NOT NULL DEFAULT 0,
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
             KEY property_id (property_id),
             KEY start_date (start_date),
-            KEY end_date (end_date)
+            KEY end_date (end_date),
+            KEY source (source),
+            KEY external_uid (external_uid)
         ) $charset_collate;";
 
         // -----------------------------------------------------------------
