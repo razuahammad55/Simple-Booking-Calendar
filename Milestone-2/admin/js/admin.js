@@ -221,6 +221,150 @@
         }
     });
 
+    /* ------------------------------------------ calendar connections (1.5.1) */
+
+    var feedsDirty = false;
+
+    function reindexFeedChecks() {
+        $('#bbe-feeds .bbe-feed-row').each(function (index) {
+            $(this).find('input[type="checkbox"]').attr('name', 'bbe_feed_enabled[' + index + ']');
+        });
+    }
+
+    $('#bbe-feeds').on('input change', 'input, select', function () {
+        feedsDirty = true;
+    });
+
+    $('#bbe-add-feed').on('click', function () {
+        var $row = $('#bbe-feeds .bbe-feed-row').first().clone();
+        $row.find('input[type="text"], input[type="hidden"]').val('');
+        $row.find('input[type="checkbox"]').prop('checked', true);
+        $row.find('.bbe-sync-feed').prop('disabled', true).attr('data-feed', '').data('feed', '');
+        $row.find('.bbe-feed-status').empty();
+        $('#bbe-feeds').append($row);
+        reindexFeedChecks();
+        feedsDirty = true;
+        $row.find('.bbe-feed-label').trigger('focus');
+    });
+
+    $(document).on('click', '.bbe-feed-remove', function () {
+        var $row = $(this).closest('.bbe-feed-row');
+        if ($row.find('input[name="bbe_feed_id[]"]').val() && !window.confirm(t('confirmFeedRemove', 'Remove this calendar?'))) {
+            return;
+        }
+        if ($('#bbe-feeds .bbe-feed-row').length > 1) {
+            $row.remove();
+        } else {
+            $row.find('input[type="text"], input[type="hidden"]').val('');
+            $row.find('input[type="checkbox"]').prop('checked', true);
+            $row.find('.bbe-sync-feed').prop('disabled', true).attr('data-feed', '').data('feed', '');
+            $row.find('.bbe-feed-status').empty();
+        }
+        reindexFeedChecks();
+        feedsDirty = true;
+    });
+
+    $(document).on('click', '.bbe-sync-feed', function () {
+        var $btn = $(this);
+        var $out = $btn.closest('.bbe-feed-row').find('.bbe-feed-status');
+        if (feedsDirty) {
+            $out.text(t('saveFeedsFirst', 'Update the suite before syncing changes.'));
+            return;
+        }
+        busy($btn, t('syncing', 'Syncing…'));
+        post('bbe_ical_sync_feed', { property: $btn.data('property'), feed: $btn.data('feed') })
+            .done(function (res) {
+                $out.text(res && res.data && res.data.message ? res.data.message : t('error', 'Something went wrong.'));
+            })
+            .fail(function (xhr) {
+                $out.text(xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message || t('error', 'Something went wrong.'));
+            })
+            .always(function () { unbusy($btn); });
+    });
+
+    $('#bbe-sync-all').on('click', function () {
+        var $btn = $(this);
+        var $out = $('#bbe-sync-all-result');
+        var jobs = $('.bbe-sync-job').toArray();
+        var index = 0;
+        var succeeded = 0;
+        var failed = 0;
+        if (!jobs.length) {
+            $out.text(t('noFeeds', 'No active calendars are connected.'));
+            return;
+        }
+        busy($btn, t('syncing', 'Syncing…'));
+        function next() {
+            if (index === jobs.length) {
+                $out.text(t('syncComplete', 'Finished: %1$d synchronized, %2$d failed.').replace('%1$d', succeeded).replace('%2$d', failed));
+                unbusy($btn);
+                return;
+            }
+            var $job = $(jobs[index]);
+            var $line = $job.find('.bbe-sync-line-result');
+            $out.text(t('syncProgress', 'Syncing calendars: %1$d of %2$d').replace('%1$d', index + 1).replace('%2$d', jobs.length));
+            $line.text(t('syncing', 'Syncing…'));
+            post('bbe_ical_sync_feed', { property: $job.data('property'), feed: $job.data('feed') })
+                .done(function (res) {
+                    if (res && res.success) {
+                        succeeded++;
+                    } else {
+                        failed++;
+                    }
+                    $line.text(res && res.data && res.data.message ? res.data.message : t('error', 'Something went wrong.'));
+                })
+                .fail(function (xhr) {
+                    failed++;
+                    $line.text(xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message || t('error', 'Something went wrong.'));
+                })
+                .always(function () { index++; next(); });
+        }
+        next();
+    });
+
+    $(document).on('click', '.bbe-regen-token', function () {
+        var $btn = $(this);
+        if (!window.confirm(t('confirmToken', 'Regenerate this export URL?'))) {
+            return;
+        }
+        busy($btn);
+        post('bbe_ical_rotate_token', { property: $btn.data('property') })
+            .done(function (res) {
+                if (res && res.success && res.data.url) {
+                    $btn.siblings('.bbe-copy-input').val(res.data.url).trigger('select');
+                } else {
+                    window.alert(res && res.data && res.data.message || t('error', 'Something went wrong.'));
+                }
+            })
+            .fail(function (xhr) {
+                window.alert(xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message || t('error', 'Something went wrong.'));
+            })
+            .always(function () { unbusy($btn); });
+    });
+
+    $(document).on('click', '.bbe-copy-btn', function () {
+        var $btn = $(this);
+        var $input = $btn.siblings('.bbe-copy-input');
+        var original = $btn.text();
+        function show(message) {
+            $btn.text(message);
+            setTimeout(function () { $btn.text(original); }, 1800);
+        }
+        function fallback() {
+            $input.trigger('focus').trigger('select');
+            try {
+                show(document.execCommand('copy') ? t('copied', 'Copied') : t('copyFailed', 'Select and copy the URL manually.'));
+            } catch (error) {
+                show(t('copyFailed', 'Select and copy the URL manually.'));
+            }
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+            navigator.clipboard.writeText($input.val()).then(function () { show(t('copied', 'Copied')); }).catch(fallback);
+        } else {
+            fallback();
+        }
+    });
+
     /* --------------------------------------------------------------- gallery */
 
     var galleryFrame = null;

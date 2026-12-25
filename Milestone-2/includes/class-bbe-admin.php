@@ -42,6 +42,7 @@ class BBE_Admin {
         add_submenu_page('bbe-bookings', __('Bookings', 'bluebird-booking'), __('Bookings', 'bluebird-booking'), 'manage_options', 'bbe-bookings', array($this, 'render_bookings_page'));
         add_submenu_page('bbe-bookings', __('Calendar', 'bluebird-booking'), __('Calendar', 'bluebird-booking'), 'manage_options', 'bbe-calendar', array($this, 'render_calendar_page'));
         add_submenu_page('bbe-bookings', __('Blocked Dates', 'bluebird-booking'), __('Blocked Dates', 'bluebird-booking'), 'manage_options', 'bbe-blocked', array($this, 'render_blocked_page'));
+        add_submenu_page('bbe-bookings', __('Calendar Synchronization', 'bluebird-booking'), __('Calendar Synchronization', 'bluebird-booking'), 'manage_options', 'bbe-calendar-sync', array($this, 'render_sync_page'));
 
         // The Suites CPT already appears from registration; add Settings last.
         add_submenu_page('bbe-bookings', __('Settings', 'bluebird-booking'), __('Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
@@ -198,7 +199,16 @@ class BBE_Admin {
                 'confirmCancel'   => __('Cancel this booking?', 'bluebird-booking'),
                 'confirmDelete'   => __('Delete this booking permanently? This cannot be undone.', 'bluebird-booking'),
                 'confirmUnblock'  => __('Remove this blocked range?', 'bluebird-booking'),
+                'confirmFeedRemove' => __('Remove this calendar? Its imported dates will be released when you update the suite.', 'bluebird-booking'),
+                'confirmToken'    => __('Regenerate the export URL? Every previously shared link will stop working.', 'bluebird-booking'),
+                'saveFeedsFirst'  => __('Update the suite before syncing changed calendar connections.', 'bluebird-booking'),
                 'saving'          => __('Saving…', 'bluebird-booking'),
+                'syncing'         => __('Syncing…', 'bluebird-booking'),
+                'copied'          => __('Copied', 'bluebird-booking'),
+                'copyFailed'      => __('Select and copy the URL manually.', 'bluebird-booking'),
+                'syncProgress'    => __('Syncing calendars: %1$d of %2$d', 'bluebird-booking'),
+                'syncComplete'    => __('Finished: %1$d synchronized, %2$d failed.', 'bluebird-booking'),
+                'noFeeds'         => __('No active calendars are connected.', 'bluebird-booking'),
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
                 'addImages'       => __('Add Images', 'bluebird-booking'),
                 'useImages'       => __('Use these images', 'bluebird-booking'),
@@ -298,6 +308,38 @@ class BBE_Admin {
         $settings     = $this->plugin->settings->get_all();
 
         include BBE_PLUGIN_DIR . 'admin/views/blocked.php';
+    }
+
+    /** Calendar connections across all suites and their refresh schedule. */
+    public function render_sync_page() {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'bluebird-booking'));
+        }
+        $message = '';
+        $error = '';
+        if (isset($_POST['bbe_save_calendar_settings'])) {
+            check_admin_referer('bbe_calendar_settings', 'bbe_calendar_settings_nonce');
+            $minutes = isset($_POST['ical_sync_interval']) ? (int) $_POST['ical_sync_interval'] : 0;
+            if (!in_array($minutes, array(5, 10, 15, 30), true)) {
+                $error = __('Choose one of the available refresh intervals.', 'bluebird-booking');
+            } else {
+                $stored = (array) get_option('bbe_settings', array());
+                $stored['ical_sync_interval'] = $minutes;
+                $stored['ical_sync_enabled'] = empty($_POST['ical_sync_enabled']) ? 0 : 1;
+                if (!empty($_POST['bbe_enable_legacy_exports'])) {
+                    $stored['ical_export_enabled'] = 1;
+                    $stored['ical_test_mode'] = 0;
+                }
+                update_option('bbe_settings', $stored);
+                $message = __('Calendar settings saved.', 'bluebird-booking');
+            }
+        }
+        $settings = (array) get_option('bbe_settings', array());
+        $props = $this->plugin->properties->get_all();
+        $next_run = wp_next_scheduled(BBE_Ical_Sync::CRON_HOOK);
+        $last_run = get_option('bbe_ical_last_run', 0);
+        $last_run = is_numeric($last_run) ? (int) $last_run : (strtotime((string) $last_run) ?: 0);
+        include BBE_PLUGIN_DIR . 'admin/views/calendar-synchronization.php';
     }
 
     /* ---------------------------------------------------------------------
@@ -401,6 +443,13 @@ class BBE_Admin {
             wp_send_json_error(array('message' => __('Invalid block.', 'bluebird-booking')));
         }
 
+        $block = $this->plugin->db->get_blocked_date($block_id);
+        if (!$block) {
+            wp_send_json_error(array('message' => __('Block not found.', 'bluebird-booking')));
+        }
+        if (isset($block->source) && $block->source !== 'manual') {
+            wp_send_json_error(array('message' => __('Manage imported dates through the calendar connection.', 'bluebird-booking')));
+        }
         $this->plugin->db->delete_blocked_date($block_id);
 
         wp_send_json_success(array('message' => __('Block removed.', 'bluebird-booking')));
@@ -466,6 +515,51 @@ class BBE_Admin {
         $html = ob_get_clean();
 
         wp_send_json_success(array('html' => $html));
+    }
+
+    /** Sync one saved source; the all-suites button processes these in turn. */
+    public function ajax_sync_feed() {
+        $this->ajax_guard();
+        $property_id = isset($_POST['property']) ? (int) $_POST['property'] : 0;
+        $feed_id = isset($_POST['feed']) && is_scalar($_POST['feed']) ? sanitize_key(wp_unslash($_POST['feed'])) : '';
+        $property = $this->plugin->properties->get($property_id);
+        if (!$property || !$feed_id || in_array(get_post_status($property->post_id), array('trash', 'auto-draft'), true)) {
+            wp_send_json_error(array('message' => __('Calendar connection not found.', 'bluebird-booking')));
+        }
+        $found = null;
+        foreach ($this->plugin->cpt->get_feeds($property->post_id) as $feed) {
+            if (isset($feed['id']) && $feed['id'] === $feed_id && !empty($feed['enabled'])) {
+                $found = $feed;
+                break;
+            }
+        }
+        if (!$found) {
+            wp_send_json_error(array('message' => __('This calendar is not active or no longer exists.', 'bluebird-booking')));
+        }
+        $result = $this->plugin->ical_sync->sync_feed($property, $found);
+        if (is_wp_error($result)) {
+            wp_send_json_error(array('message' => $result->get_error_message()));
+        }
+        wp_send_json_success(array('message' => sprintf(
+            __('Synchronized: %1$d dates updated, %2$d released.', 'bluebird-booking'),
+            (int) $result['imported'],
+            (int) $result['removed']
+        )));
+    }
+
+    /** Rotate both the current path URL and any 1.5.5 legacy URL. */
+    public function ajax_rotate_token() {
+        $this->ajax_guard();
+        $property_id = isset($_POST['property']) ? (int) $_POST['property'] : 0;
+        $property = $this->plugin->properties->get($property_id);
+        if (!$property || get_post_status($property->post_id) !== 'publish') {
+            wp_send_json_error(array('message' => __('Published suite not found.', 'bluebird-booking')));
+        }
+        $token = $this->plugin->properties->regenerate_token($property);
+        if (!$token) {
+            wp_send_json_error(array('message' => __('The URL could not be regenerated. Please try again.', 'bluebird-booking')));
+        }
+        wp_send_json_success(array('url' => $this->plugin->properties->get_export_url($property)));
     }
 
     /**

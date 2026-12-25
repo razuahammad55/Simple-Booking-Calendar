@@ -19,7 +19,10 @@ global $wpdb;
 $options = array(
     'bbe_settings',
     'bbe_suite_slug_cache',
-    'bbe_db_version', // Cleanup for installations that tested the removed schema.
+    'bbe_db_version',
+    'bbe_ical_schema_version',
+    'bbe_ical_last_run',
+    'bbe_ical_last_success',
 );
 
 foreach ($options as $option) {
@@ -37,11 +40,15 @@ foreach ($tables as $table) {
     $wpdb->query("DROP TABLE IF EXISTS $table"); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 }
 
-// Scheduled imports and any abandoned short-lived locks.
+// Scheduled imports and any abandoned locks, including older versions.
+wp_unschedule_hook('bbe_ical_sync_event');
+wp_unschedule_hook('bbe_ical_catch_up');
 wp_unschedule_hook('bbe_calendar_sync_one');
 wp_unschedule_hook('bbe_calendar_schedule_repair');
-$lock_prefix = $wpdb->esc_like('bbe_calendar_lock_') . '%';
-$wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $lock_prefix));
+foreach (array('bbe_ical_lock_', 'bbe_calendar_lock_') as $prefix) {
+    $lock_prefix = $wpdb->esc_like($prefix) . '%';
+    $wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $lock_prefix));
+}
 
 // Transients left behind.
 $wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '\_transient\_bbe\_%'");

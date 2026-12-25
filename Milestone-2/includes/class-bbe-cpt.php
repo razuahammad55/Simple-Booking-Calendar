@@ -24,6 +24,9 @@ class BBE_CPT {
     const META_BATHROOMS      = '_bbe_bathrooms';
     const META_SUITE_SIZE     = '_bbe_suite_size_sqft';
     const META_RATE           = '_bbe_nightly_rate';
+    // Original 1.5.1 feed definitions and per-feed status.
+    const META_FEEDS          = '_bbe_ical_feeds';
+    const META_STATE          = '_bbe_feed_state';
 
     public function __construct($plugin) {
         $this->plugin = $plugin;
@@ -34,6 +37,7 @@ class BBE_CPT {
         // Runs before the post is written, so a missing rate blocks publishing.
         add_filter('wp_insert_post_data', array($this, 'block_publish_without_rate'), 10, 2);
         add_action('before_delete_post', array($this, 'delete_suite_data'));
+        add_action('admin_notices', array($this, 'calendar_notice'));
         add_action('admin_head', array($this, 'admin_styles'));
     }
 
@@ -90,6 +94,9 @@ class BBE_CPT {
             'bbe_suite_room'     => array(__('Suite Details', 'bluebird-booking'), 'render_room_box', 'normal', 'high'),
             'bbe_suite_details'  => array(__('Booking Details', 'bluebird-booking'), 'render_details_box', 'normal', 'high'),
         );
+        if (current_user_can('manage_options')) {
+            $boxes['bbe_calendar_connections'] = array(__('Calendar Connections', 'bluebird-booking'), 'render_calendar_box', 'normal', 'high');
+        }
 
         foreach ($boxes as $id => $box) {
             add_meta_box(
@@ -479,6 +486,181 @@ class BBE_CPT {
         }
 
         $this->plugin->properties->update($property_id, $config);
+
+        if (current_user_can('manage_options')) {
+            $this->save_feeds($post_id, $property_id);
+        }
+    }
+
+    /** Render the original suite calendar-connections controls. */
+    public function render_calendar_box($post) {
+        if (!current_user_can('manage_options') || !current_user_can('edit_post', $post->ID)) {
+            return;
+        }
+        $property = $this->plugin->properties->get_by_post_id($post->ID);
+        $export_url = $property ? $this->plugin->properties->get_export_url($property) : '';
+        $feeds = $this->get_feeds($post->ID);
+        $state = $this->get_feed_state($post->ID);
+        wp_nonce_field('bbe_save_feeds_' . $post->ID, 'bbe_feed_nonce');
+        include BBE_PLUGIN_DIR . 'admin/views/suite-calendar-connections.php';
+    }
+
+    /** Definitions and status use the same metadata as version 1.5.1. */
+    public function get_feeds($post_id) {
+        $feeds = get_post_meta($post_id, self::META_FEEDS, true);
+        return is_array($feeds) ? $feeds : array();
+    }
+
+    public function get_feed_state($post_id) {
+        $state = get_post_meta($post_id, self::META_STATE, true);
+        return is_array($state) ? $state : array();
+    }
+
+    public function set_feed_state($post_id, $feed_id, $data) {
+        $state = $this->get_feed_state($post_id);
+        $previous = isset($state[$feed_id]) && is_array($state[$feed_id]) ? $state[$feed_id] : array();
+        $state[$feed_id] = array_merge($previous, $data);
+        update_post_meta($post_id, self::META_STATE, wp_slash($state));
+    }
+
+    /**
+     * Save all feed rows under the same suite lock as imports. An explicit
+     * removal deletes only that feed's imported rows, never manual blocks.
+     */
+    private function save_feeds($post_id, $property_id) {
+        if (empty($_POST['bbe_feed_nonce']) || !is_scalar($_POST['bbe_feed_nonce'])
+            || !wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['bbe_feed_nonce'])), 'bbe_save_feeds_' . $post_id)
+            || !isset($_POST['bbe_feed_url']) || !is_array($_POST['bbe_feed_url'])) {
+            return;
+        }
+        if (get_option(BBE_Ical_Sync::SCHEMA_OPTION) !== BBE_Ical_Sync::SCHEMA_VERSION) {
+            $this->set_calendar_notice(__('Calendar storage is not ready; connections were not changed.', 'bluebird-booking'));
+            return;
+        }
+        $lock = $this->plugin->ical_sync->acquire_lock($post_id);
+        if (!$lock) {
+            $this->set_calendar_notice(__('This suite is synchronizing. Connections were not changed; please save again shortly.', 'bluebird-booking'));
+            return;
+        }
+        global $wpdb;
+        $transaction = false;
+        try {
+            $urls = (array) wp_unslash($_POST['bbe_feed_url']);
+            $ids = isset($_POST['bbe_feed_id']) && is_array($_POST['bbe_feed_id']) ? (array) wp_unslash($_POST['bbe_feed_id']) : array();
+            $labels = isset($_POST['bbe_feed_label']) && is_array($_POST['bbe_feed_label']) ? (array) wp_unslash($_POST['bbe_feed_label']) : array();
+            $enabled = isset($_POST['bbe_feed_enabled']) && is_array($_POST['bbe_feed_enabled']) ? (array) wp_unslash($_POST['bbe_feed_enabled']) : array();
+            if (count($urls) > 100) {
+                throw new RuntimeException(__('There are too many calendar connections.', 'bluebird-booking'));
+            }
+            $old = $this->get_feeds($post_id);
+            $old_by_id = array();
+            foreach ($old as $feed) {
+                if (!empty($feed['id'])) {
+                    $old_by_id[$feed['id']] = $feed;
+                }
+            }
+            $state = $this->get_feed_state($post_id);
+            $feeds = array();
+            $used = array();
+            foreach ($urls as $i => $input) {
+                if (!is_string($input)) {
+                    throw new RuntimeException(__('Enter a valid calendar URL.', 'bluebird-booking'));
+                }
+                $url = $this->plugin->ical_sync->normalize_url($input);
+                if (is_wp_error($url)) {
+                    throw new RuntimeException($url->get_error_message());
+                }
+                if ($url === '') {
+                    continue;
+                }
+                $submitted = isset($ids[$i]) && is_string($ids[$i]) ? sanitize_key($ids[$i]) : '';
+                $previous = isset($old_by_id[$submitted]) ? $old_by_id[$submitted] : array();
+                if ($previous) {
+                    $id = $submitted;
+                } else {
+                    do {
+                        $id = strtolower(wp_generate_password(12, false, false));
+                    } while (isset($used[$id]) || isset($old_by_id[$id]));
+                }
+                if (isset($used[$id]) || strlen($id) > 35) {
+                    throw new RuntimeException(__('A calendar connection was duplicated. Please reload and try again.', 'bluebird-booking'));
+                }
+                $used[$id] = true;
+                $label = isset($labels[$i]) && is_string($labels[$i]) ? sanitize_text_field($labels[$i]) : '';
+                if ($label === '') {
+                    $label = $this->guess_label($url);
+                }
+                $feed = array('id' => $id, 'label' => $label, 'url' => $url, 'enabled' => !empty($enabled[$i]) ? 1 : 0);
+                if (!empty($previous['legacy_providers']) && is_array($previous['legacy_providers'])) {
+                    $feed['legacy_providers'] = $previous['legacy_providers'];
+                }
+                if ($previous && isset($previous['url']) && $previous['url'] !== $url) {
+                    // Keep old blocks but make the changed source due now.
+                    $state[$id]['last_attempt'] = 0;
+                    $state[$id]['last_error'] = '';
+                }
+                $feeds[] = $feed;
+            }
+            $state = array_intersect_key($state, $used);
+            if ($wpdb->query('START TRANSACTION') === false) {
+                throw new RuntimeException(__('The connections could not be saved.', 'bluebird-booking'));
+            }
+            $transaction = true;
+            update_post_meta($post_id, self::META_FEEDS, wp_slash($feeds));
+            update_post_meta($post_id, self::META_STATE, wp_slash($state));
+            if ($this->get_feeds($post_id) != $feeds || $this->get_feed_state($post_id) != $state) {
+                throw new RuntimeException(__('The connections could not be saved.', 'bluebird-booking'));
+            }
+            foreach ($old_by_id as $id => $removed) {
+                if (isset($used[$id])) {
+                    continue;
+                }
+                if ($property_id && $wpdb->delete($this->plugin->db->blocked_table, array('property_id' => (int) $property_id, 'source' => 'ical:' . $id), array('%d', '%s')) === false) {
+                    throw new RuntimeException(__('The removed connection could not be saved.', 'bluebird-booking'));
+                }
+                $this->plugin->ical_sync->finish_legacy($post_id, $removed);
+            }
+            if ($wpdb->query('COMMIT') === false) {
+                throw new RuntimeException(__('The connections could not be saved.', 'bluebird-booking'));
+            }
+            $transaction = false;
+            wp_cache_delete($post_id, 'post_meta');
+        } catch (Throwable $e) {
+            if ($transaction) {
+                $wpdb->query('ROLLBACK');
+                wp_cache_delete($post_id, 'post_meta');
+            }
+            $this->set_calendar_notice($e->getMessage() . ' ' . __('Connections were not changed.', 'bluebird-booking'));
+        } finally {
+            $this->plugin->ical_sync->release_lock($post_id, $lock);
+        }
+    }
+
+    private function guess_label($url) {
+        if (stripos($url, 'airbnb') !== false) {
+            return 'Airbnb';
+        }
+        if (stripos($url, 'vrbo') !== false || stripos($url, 'homeaway') !== false) {
+            return 'VRBO';
+        }
+        return __('Calendar', 'bluebird-booking');
+    }
+
+    private function set_calendar_notice($message) {
+        set_transient('bbe_feed_notice_' . get_current_user_id(), $message, 120);
+    }
+
+    public function calendar_notice() {
+        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
+        if (!$screen || $screen->post_type !== BBE_POST_TYPE || !current_user_can('manage_options')) {
+            return;
+        }
+        $key = 'bbe_feed_notice_' . get_current_user_id();
+        $message = get_transient($key);
+        if ($message) {
+            delete_transient($key);
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($message) . '</p></div>';
+        }
     }
 
     /**

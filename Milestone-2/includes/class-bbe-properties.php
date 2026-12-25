@@ -15,6 +15,10 @@ if (!defined('ABSPATH')) {
 
 class BBE_Properties {
 
+    const EXPORT_PATH = 'calendar';
+    const TOKEN_META = '_bbe_ical_export_token';
+    const LEGACY_TOKEN_META = '_bbe_calendar_export_token';
+
     /** @var Bluebird_Booking */
     private $plugin;
 
@@ -69,16 +73,24 @@ class BBE_Properties {
         }
 
         $slug = $this->unique_slug($slug);
-        $wpdb->insert(
-            $this->table,
-            array(
-                'post_id'    => $post_id,
-                'name'       => $name,
-                'slug'       => $slug,
-                'sort_order' => intval(get_post_field('menu_order', $post_id)),
-            ),
-            array('%d', '%s', '%s', '%d')
+        $data = array(
+            'post_id'    => $post_id,
+            'name'       => $name,
+            'slug'       => $slug,
+            'sort_order' => intval(get_post_field('menu_order', $post_id)),
         );
+        $formats = array('%d', '%s', '%s', '%d');
+
+        // Sites upgraded from 1.5.1 still have its UNIQUE token column.
+        // Supplying a token avoids duplicate empty values for new suites;
+        // fresh 1.5.4/1.5.5 tables do not need an extra column.
+        $wpdb->get_results("SELECT * FROM {$this->table} LIMIT 0");
+        $columns = (array) $wpdb->get_col_info('name');
+        if (in_array('token', $columns, true)) {
+            $data['token'] = wp_generate_password(40, false, false);
+            $formats[] = '%s';
+        }
+        $wpdb->insert($this->table, $data, $formats);
 
         return intval($wpdb->insert_id);
     }
@@ -140,6 +152,93 @@ class BBE_Properties {
         return $wpdb->get_row(
             $wpdb->prepare("SELECT * FROM {$this->table} WHERE slug = %s", sanitize_title($slug))
         );
+    }
+
+    /** Find the suite for a private 1.5.1-style export token. */
+    public function get_by_token($token) {
+        global $wpdb;
+
+        if (!is_string($token) || !preg_match('/^[A-Za-z0-9_-]{16,64}$/', $token)) {
+            return null;
+        }
+        $property = $wpdb->get_row($wpdb->prepare(
+            "SELECT p.* FROM {$this->table} p INNER JOIN {$wpdb->postmeta} m ON m.post_id = p.post_id
+             WHERE m.meta_key = %s AND m.meta_value = %s LIMIT 1",
+            self::TOKEN_META,
+            $token
+        ));
+        if (!$property) {
+            return null;
+        }
+        // WordPress databases commonly use case-insensitive collations.
+        $saved = (string) get_post_meta($property->post_id, self::TOKEN_META, true);
+        return $saved !== '' && hash_equals($saved, $token) ? $property : null;
+    }
+
+    /**
+     * Keep a 1.5.1 property-table token if present, otherwise keep the 1.5.5
+     * token, and only generate a new one for a suite without either.
+     */
+    public function ensure_export_token($property) {
+        if (!is_object($property) || empty($property->post_id)) {
+            return '';
+        }
+        $post_id = (int) $property->post_id;
+        $token = (string) get_post_meta($post_id, self::TOKEN_META, true);
+        if ($token !== '') {
+            return $token;
+        }
+
+        $lock = $this->plugin->ical_sync->acquire_lock($post_id);
+        if (!$lock) {
+            return '';
+        }
+        try {
+            $token = (string) get_post_meta($post_id, self::TOKEN_META, true);
+            if ($token === '') {
+                $old = !empty($property->token) ? (string) $property->token : (string) get_post_meta($post_id, self::LEGACY_TOKEN_META, true);
+                $token = preg_match('/^[A-Za-z0-9_-]{16,64}$/', $old) ? $old : wp_generate_password(40, false, false);
+                update_post_meta($post_id, self::TOKEN_META, $token);
+                if ((string) get_post_meta($post_id, self::TOKEN_META, true) !== $token) {
+                    return '';
+                }
+            }
+            return $token;
+        } finally {
+            $this->plugin->ical_sync->release_lock($post_id, $lock);
+        }
+    }
+
+    /** New path form shown after publication; old 1.5.5 links remain valid. */
+    public function get_export_url($property) {
+        if (!is_object($property) || get_post_status($property->post_id) !== 'publish') {
+            return '';
+        }
+        $token = $this->ensure_export_token($property);
+        return $token !== '' ? home_url('/' . self::EXPORT_PATH . '/' . $token . '.ics') : '';
+    }
+
+    /** Invalidate the current path and the old 1.5.5 query-string link. */
+    public function regenerate_token($property) {
+        if (!is_object($property) || empty($property->post_id)) {
+            return false;
+        }
+        $post_id = (int) $property->post_id;
+        $lock = $this->plugin->ical_sync->acquire_lock($post_id);
+        if (!$lock) {
+            return false;
+        }
+        try {
+            delete_post_meta($post_id, self::LEGACY_TOKEN_META);
+            if ((string) get_post_meta($post_id, self::LEGACY_TOKEN_META, true) !== '') {
+                return false;
+            }
+            $token = wp_generate_password(40, false, false);
+            update_post_meta($post_id, self::TOKEN_META, $token);
+            return (string) get_post_meta($post_id, self::TOKEN_META, true) === $token ? $token : false;
+        } finally {
+            $this->plugin->ical_sync->release_lock($post_id, $lock);
+        }
     }
 
     /**

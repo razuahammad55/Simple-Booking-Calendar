@@ -330,6 +330,34 @@ class BBE_Database {
         return $wpdb->get_results($sql);
     }
 
+    /** Manual blocks only; imported events must not be echoed to providers. */
+    public function get_manual_blocks($property_id) {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$this->blocked_table} WHERE property_id = %d AND source = 'manual' AND end_date >= %s ORDER BY start_date ASC LIMIT 10001",
+            (int) $property_id,
+            current_time('Y-m-d')
+        ));
+    }
+
+    /** A single block, including its 1.5.1 import source. */
+    public function get_blocked_date($block_id) {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->blocked_table} WHERE id = %d", (int) $block_id));
+    }
+
+    /** Bookings that currently make a suite unavailable. */
+    public function get_exportable_bookings($property_id) {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM {$this->bookings_table}
+             WHERE property_id = %d AND status IN ('pending', 'approved') AND check_out >= %s
+             ORDER BY check_in ASC LIMIT 10001",
+            (int) $property_id,
+            current_time('Y-m-d')
+        ));
+    }
+
     /**
      * Insert a blocked date.
      */
