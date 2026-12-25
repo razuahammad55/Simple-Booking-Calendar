@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.5.4
+ * Version: 1.5.5
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.5.4');
+define('BBE_VERSION', '1.5.5');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -68,6 +68,12 @@ require_once BBE_PLUGIN_DIR . 'includes/class-bbe-notifications.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-settings.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-admin.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-frontend.php';
+require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/vendor/bootstrap.php';
+require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-lock.php';
+require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-parser.php';
+require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-export.php';
+require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-admin.php';
+require_once BBE_PLUGIN_DIR . 'includes/calendar-sync/class-bbe-calendar-sync.php';
 
 /**
  * Main Bluebird Booking class.
@@ -105,6 +111,9 @@ final class Bluebird_Booking {
 
     /** @var BBE_Frontend */
     public $frontend;
+
+    /** @var BBE_Calendar_Sync */
+    public $calendar_sync;
 
     /**
      * Get single instance.
@@ -153,6 +162,7 @@ final class Bluebird_Booking {
         $this->settings    = new BBE_Settings($this);
         $this->frontend    = new BBE_Frontend($this);
         $this->admin       = new BBE_Admin($this);
+        $this->calendar_sync = new BBE_Calendar_Sync($this);
     }
 
     /**

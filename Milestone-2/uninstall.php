@@ -37,6 +37,12 @@ foreach ($tables as $table) {
     $wpdb->query("DROP TABLE IF EXISTS $table"); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 }
 
+// Scheduled imports and any abandoned short-lived locks.
+wp_unschedule_hook('bbe_calendar_sync_one');
+wp_unschedule_hook('bbe_calendar_schedule_repair');
+$lock_prefix = $wpdb->esc_like('bbe_calendar_lock_') . '%';
+$wpdb->query($wpdb->prepare("DELETE FROM $wpdb->options WHERE option_name LIKE %s", $lock_prefix));
+
 // Transients left behind.
 $wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '\_transient\_bbe\_%'");
 $wpdb->query("DELETE FROM $wpdb->options WHERE option_name LIKE '\_transient\_timeout\_bbe\_%'");
