@@ -73,7 +73,7 @@ $nights      = (int) (new DateTime($booking->check_in))->diff(new DateTime($book
         <?php endif; ?>
         <tr>
             <th><?php esc_html_e('Received', 'bluebird-booking'); ?></th>
-            <td><?php echo esc_html(date_i18n('F j, Y g:i a', strtotime($booking->created_at))); ?></td>
+            <td><?php echo esc_html($this->format_booking_received($booking, $date_format . ' ' . get_option('time_format', 'g:i a'))); ?></td>
         </tr>
         <tr>
             <th><?php esc_html_e('Source', 'bluebird-booking'); ?></th>

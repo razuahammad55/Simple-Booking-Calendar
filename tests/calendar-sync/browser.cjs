@@ -80,7 +80,7 @@ function cookieObject(raw) {
     const login = await localRequest('GET', '/');
     await context.addCookies((login.headers['set-cookie'] || []).map(cookieObject));
     await page.goto(origin + '/wp-admin/admin.php?page=bbe-calendar-sync', { waitUntil: 'domcontentloaded' });
-    check((await page.locator('h1').innerText()).includes('Calendar Synchronization'), 'synchronization page renders');
+    check((await page.locator('h1').innerText()).includes('iCal Sync'), 'synchronization page renders');
     check(await page.locator('#bbe-sync-all').count() === 1, 'one all-suites sync button is present');
     const intervalValues = await page.locator('select[name="ical_sync_interval"] option').evaluateAll(options => options.map(option => option.value));
     check(intervalValues.join(',') === '5,10,15,30', 'four requested refresh intervals are visible');

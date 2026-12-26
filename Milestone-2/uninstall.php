@@ -20,6 +20,7 @@ $options = array(
     'bbe_settings',
     'bbe_suite_slug_cache',
     'bbe_db_version',
+    'bbe_booking_utc_schema_version',
     'bbe_ical_schema_version',
     'bbe_ical_last_run',
     'bbe_ical_last_success',

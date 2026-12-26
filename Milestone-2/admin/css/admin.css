@@ -4,7 +4,8 @@
  * Scoped under .bbe-wrap / .bbe-* so it never fights WordPress core UI.
  */
 
-.bbe-wrap {
+.bbe-wrap,
+.bbe-modal {
     --bbe-accent: #2c3b91;
     --bbe-accent-dark: #143b48;
     --bbe-ink: #1d2429;
@@ -16,7 +17,9 @@
     --bbe-warn: #b2791b;
     --bbe-danger: #b4462f;
     --bbe-radius: 12px;
+}
 
+.bbe-wrap {
     margin-right: 20px;
     color: var(--bbe-ink);
     font-size: 14px;
@@ -530,6 +533,16 @@
     opacity: .9;
 }
 
+.bbe-cell-sources {
+    display: block;
+    margin-top: 3px;
+    color: #404d59;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
 .bbe-cell.is-approved {
     background: #eef7f3;
     box-shadow: inset 0 0 0 1px #cfe7dd;
@@ -680,6 +693,7 @@
 
 .bbe-modal-panel {
     position: relative;
+    box-sizing: border-box;
     width: 100%;
     max-width: 560px;
     max-height: 88vh;
@@ -714,6 +728,40 @@
 .bbe-modal-x:hover {
     background: #f1f2f4;
     color: #1d2429;
+}
+
+.bbe-manual-modal .bbe-modal-panel {
+    max-width: 900px;
+}
+
+.bbe-manual-blocks h2 {
+    margin: 0 35px 4px 0;
+    font-size: 20px;
+}
+
+.bbe-manual-filter {
+    max-width: 280px;
+    margin: 18px 0 8px;
+}
+
+.bbe-manual-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.bbe-manual-table-wrap[hidden],
+.bbe-manual-empty[hidden],
+#bbe-manual-blocks-table tr[hidden] {
+    display: none;
+}
+
+#bbe-manual-blocks-table {
+    min-width: 640px;
+}
+
+.bbe-manual-empty {
+    padding: 18px 0 4px;
+    color: var(--bbe-ink-soft);
 }
 
 /* --------------------------------------------------------------- details */
@@ -1406,6 +1454,24 @@
 .bbe-cron-command { display: block; max-width: 100%; overflow-x: auto; padding: 10px; white-space: nowrap; }
 .bbe-sync-line-result { overflow-wrap: anywhere; }
 #bbe-sync-all-result:not(:empty) { margin-bottom: 16px; }
+
+/* Suite-list indicators count configured URLs, including paused connections. */
+.bbe-sync-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+}
+.bbe-sync-dot {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 8px;
+    border-radius: 50%;
+    background: #929ca5;
+}
+.bbe-sync-indicator.is-configured .bbe-sync-dot { background: #22824e; }
+.post-type-bbe_suite .column-bbe_rate,
+.post-type-bbe_suite .column-bbe_calendar_sync { width: 14%; }
 @media (max-width: 900px) {
     .bbe-feed-row { grid-template-columns: minmax(0, 1fr) auto auto; }
     .bbe-feed-label, .bbe-feed-url, .bbe-feed-status { grid-column: 1 / -1; }

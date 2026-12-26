@@ -295,7 +295,7 @@ try {
     bbe_test((int) get_option('bbe_ical_last_run') > 0, 'cron hook performs due work in the calling process');
 
     ob_start(); $plugin->admin->render_sync_page(); $page = ob_get_clean();
-    bbe_test(strpos($page, 'Calendar Synchronization') !== false && strpos($page, 'Sync all now') !== false, 'dedicated all-suite page renders');
+    bbe_test(strpos($page, 'iCal Sync') !== false && strpos($page, 'Sync all now') !== false, 'dedicated all-suite page renders');
     bbe_test(strpos($page, 'value="10"') !== false && strpos($page, 'wp-cron.php') !== false && strpos($page, 'Calendar fixture') !== false, 'page shows refresh choices, host cron guidance and suites');
     ob_start(); $plugin->cpt->render_calendar_box(get_post($legacy_post)); $box = ob_get_clean();
     bbe_test(strpos($box, '/calendar/') !== false && strpos($box, '.ics') !== false && strpos($box, 'Import calendars') !== false, 'suite connection box renders export and imports');

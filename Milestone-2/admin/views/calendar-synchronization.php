@@ -16,7 +16,7 @@ $export_disabled = (isset($settings['ical_export_enabled']) && !$settings['ical_
 <div class="wrap bbe-wrap">
     <div class="bbe-page-head">
         <div>
-            <h1><?php esc_html_e('Calendar Synchronization', 'bluebird-booking'); ?></h1>
+            <h1><?php esc_html_e('iCal Sync', 'bluebird-booking'); ?></h1>
             <p class="bbe-sub"><?php esc_html_e('Review every suite’s connections and refresh its imported calendars.', 'bluebird-booking'); ?></p>
         </div>
         <div class="bbe-head-actions">

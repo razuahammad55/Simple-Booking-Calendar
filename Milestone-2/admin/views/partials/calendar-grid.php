@@ -108,11 +108,29 @@ if (!empty($bookings)) {
                 $classes[] = 'is-today';
             }
 
+            // Availability intentionally marks past/out-of-horizon dates first.
+            // Overlay names for the admin without altering that shared engine.
+            $day_sources = array();
+            foreach ((array) $imported_sources as $source) {
+                $last = $source['end'] > $source['start'] ? $source['end'] : $source['start'];
+                if ($date < $source['start'] || $date > $last || ($turnover && $date === $last)) {
+                    continue;
+                }
+                if (!in_array($source['label'], $day_sources, true)) {
+                    $day_sources[] = $source['label'];
+                }
+            }
+
             $title = $tag !== '' ? $tag . ($label !== '' ? ' — ' . $label : '') : '';
+            if ($day_sources) {
+                $source_title = sprintf(__('Imported: %s', 'bluebird-booking'), implode(', ', $day_sources));
+                $title .= ($title !== '' ? ' — ' : '') . $source_title;
+            }
 
             $row[] = '<td class="' . esc_attr(implode(' ', $classes)) . '" data-date="' . esc_attr($date) . '" title="' . esc_attr($title) . '">'
                 . '<span class="bbe-cell-num">' . esc_html($day) . '</span>'
                 . ($tag !== '' ? '<span class="bbe-cell-tag">' . esc_html($tag) . '</span>' : '')
+                . ($day_sources ? '<span class="bbe-cell-sources">' . esc_html(implode(' · ', $day_sources)) . '</span>' : '')
                 . '</td>';
 
             if (count($row) === 7) {

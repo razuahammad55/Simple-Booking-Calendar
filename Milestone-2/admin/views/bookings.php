@@ -188,7 +188,7 @@ foreach ($result['bookings'] as $row) {
                                     <div class="bbe-muted"><?php echo esc_html(ucfirst($b->source)); ?></div>
                                 <?php endif; ?>
                             </td>
-                            <td class="bbe-muted"><?php echo esc_html(date_i18n('M j, Y', strtotime($b->created_at))); ?></td>
+                            <td class="bbe-muted"><?php echo esc_html($this->format_booking_received($b, 'M j, Y')); ?></td>
                             <td class="bbe-ta-r bbe-actions-cell">
                                 <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>">
                                     <span class="bbe-view-label"><?php esc_html_e('View', 'bluebird-booking'); ?></span>

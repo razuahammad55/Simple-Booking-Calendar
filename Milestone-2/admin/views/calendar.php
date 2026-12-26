@@ -57,6 +57,9 @@ $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'mon
                     </select>
                 </form>
             <?php endif; ?>
+            <button type="button" class="bbe-btn bbe-btn-ghost" id="bbe-manual-blocks-trigger" aria-haspopup="dialog" aria-controls="bbe-modal">
+                <?php esc_html_e('Blocked dates', 'bluebird-booking'); ?>
+            </button>
             <button type="button" class="bbe-btn bbe-btn-primary" id="bbe-block-trigger" <?php disabled(!$property); ?>>
                 <?php esc_html_e('Block dates', 'bluebird-booking'); ?>
             </button>
@@ -150,4 +153,14 @@ $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'mon
             </div>
         </div>
     <?php endif; ?>
+</div>
+
+<div id="bbe-modal" class="bbe-modal bbe-manual-modal" data-persistent="1" hidden>
+    <div class="bbe-modal-backdrop" data-bbe-close></div>
+    <div class="bbe-modal-panel" role="dialog" aria-modal="true" aria-labelledby="bbe-manual-blocks-title">
+        <button type="button" class="bbe-modal-x" data-bbe-close aria-label="<?php esc_attr_e('Close', 'bluebird-booking'); ?>">&times;</button>
+        <div id="bbe-modal-body">
+            <?php include BBE_PLUGIN_DIR . 'admin/views/partials/manual-blocks.php'; ?>
+        </div>
+    </div>
 </div>

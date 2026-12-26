@@ -27,6 +27,64 @@ The suite activates the plugin if needed and uses `pre_http_request` fixtures;
 it does not contact Airbnb or Vrbo. It creates `.bbe-test-state.json` in the
 WordPress root for the HTTP and browser checks. Check the output and exit code.
 
+## Admin and timezone regression
+
+On a disposable site running the working plugin, run:
+
+```sh
+WP_ROOT=/path/to/disposable/wordpress php -r \
+  'define("BBE_TEST_FIXTURE", true); require "tests/calendar-sync/admin-regression.php";'
+```
+
+This seeds multiple suites, manual and imported blocks, and bookings. It checks
+admin-only source labels, past/future ranges, turnover, empty/paused feeds,
+manual-only deletion, unchanged guest availability, WordPress timezone/DST
+conversion and stored UTC timestamps. It creates `.bbe-admin-state.json` for
+`admin-browser.cjs`. Use the HTTP/browser setup below, then run:
+
+```sh
+WP_TEST_HOST=disposable-preview.example \
+WP_PROXY_TARGET=http://127.0.0.1:9400 \
+BBE_ADMIN_FIXTURE_STATE=/path/to/disposable/wordpress/.bbe-admin-state.json \
+CHROMIUM_PATH=/path/to/chromium \
+node tests/calendar-sync/admin-browser.cjs
+```
+
+The browser checks real admin menus, the modal, multi-suite filtering,
+permission/nonce checks, deletion and calendar refresh, mobile sizing, suite
+columns, and booking details. Run the admin fixture again before repeating its
+browser test, because the browser intentionally deletes one manual block.
+
+## Booking UTC schema upgrade and failure
+
+On a fresh disposable site, install the **actual 1.5.6** plugin, then run:
+
+```sh
+WP_ROOT=/path/to/disposable/wordpress php -r \
+  'define("BBE_TEST_FIXTURE", true); define("BBE_TEST_PHASE", "seed"); require "tests/calendar-sync/booking-time-upgrade.php";'
+```
+
+Replace the plugin files **in place** with the working 1.5.7 files. Copy
+`booking-time-fault-mu.php` to the disposable site's `wp-content/mu-plugins/`,
+and simulate a database refusing the new column:
+
+```sh
+WP_ROOT=/path/to/disposable/wordpress php -r \
+  'define("BBE_TEST_FIXTURE", true); define("BBE_TEST_PHASE", "fail"); define("BBE_TEST_BLOCK_UTC_UPGRADE", true); require "tests/calendar-sync/booking-time-upgrade.php";'
+```
+
+The fixture confirms that old data survives, bookings still work, and an admin
+warning is shown. Then retry without the failure flag:
+
+```sh
+WP_ROOT=/path/to/disposable/wordpress php -r \
+  'define("BBE_TEST_FIXTURE", true); define("BBE_TEST_PHASE", "verify"); require "tests/calendar-sync/booking-time-upgrade.php";'
+```
+
+This checks the additive migration, unchanged old booking fields and calendar
+data, a booking created during the failure, UTC timestamps on new bookings,
+and an idempotent retry. Remove the test MU plugin afterwards.
+
 ## Real historical schemas
 
 On a fresh disposable site, install and activate the **actual root 1.5.1**
