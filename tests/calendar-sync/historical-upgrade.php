@@ -97,7 +97,7 @@ try {
         file_put_contents(ABSPATH . '.bbe-upgrade-fixture.json', wp_json_encode($data));
         echo 'Seeded real ' . BBE_VERSION . ' plugin: ' . $checks . " assertions passed.\n";
     } elseif (BBE_TEST_PHASE === 'verify') {
-        historical_check(BBE_VERSION === '1.5.6', 'new plugin is loaded in place');
+        historical_check(BBE_VERSION === '1.5.7', 'new plugin is loaded in place');
         $data = get_option('bbe_historical_fixture');
         historical_check(is_array($data) && !empty($data['post_id']), 'historical fixture data still exists');
         $plugin = bbe();
@@ -108,6 +108,9 @@ try {
         $manual = $plugin->db->get_blocked_date($data['manual_id']);
         historical_check($manual && $manual->reason === 'Historic manual block' && $manual->source === 'manual', 'manual block and new default source retained');
         historical_check(count($plugin->db->get_exportable_bookings($property->id)) === 1, 'website booking retained');
+        historical_check($plugin->db->maybe_upgrade_booking_utc(), 'additive UTC booking schema is ready');
+        $old_booking = $plugin->db->get_booking_by_reference('HISTORIC-' . $data['post_id']);
+        historical_check($old_booking && property_exists($old_booking, 'created_at_utc') && $old_booking->created_at_utc === null, 'existing booking timestamp is not rewritten or guessed');
         historical_check(get_post_meta($data['post_id'], BBE_Properties::TOKEN_META, true) === $data['token'], 'previous token becomes the current path token');
         historical_check(strpos($plugin->properties->get_export_url($property), '/calendar/' . $data['token'] . '.ics') !== false, 'new path uses the preserved token');
         $feeds = $plugin->cpt->get_feeds($data['post_id']);

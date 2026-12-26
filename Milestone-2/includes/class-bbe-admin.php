@@ -23,6 +23,16 @@ class BBE_Admin {
         add_filter('admin_body_class', array($this, 'menu_color_scheme_class'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_menu_styles'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
+        add_action('admin_notices', array($this, 'booking_timezone_notice'));
+    }
+
+    /** Report an incomplete additive upgrade without interrupting bookings. */
+    public function booking_timezone_notice() {
+        if (current_user_can('manage_options') && get_option(BBE_Database::BOOKING_UTC_SCHEMA_OPTION) !== '1') {
+            echo '<div class="notice notice-warning"><p>'
+                . esc_html__('Bluebird could not enable UTC timestamps for new bookings yet. Existing data is unchanged. Check database permissions and reload to retry.', 'bluebird-booking')
+                . '</p></div>';
+        }
     }
 
     /**
@@ -41,8 +51,9 @@ class BBE_Admin {
 
         add_submenu_page('bbe-bookings', __('Bookings', 'bluebird-booking'), __('Bookings', 'bluebird-booking'), 'manage_options', 'bbe-bookings', array($this, 'render_bookings_page'));
         add_submenu_page('bbe-bookings', __('Calendar', 'bluebird-booking'), __('Calendar', 'bluebird-booking'), 'manage_options', 'bbe-calendar', array($this, 'render_calendar_page'));
-        add_submenu_page('bbe-bookings', __('Blocked Dates', 'bluebird-booking'), __('Blocked Dates', 'bluebird-booking'), 'manage_options', 'bbe-blocked', array($this, 'render_blocked_page'));
-        add_submenu_page('bbe-bookings', __('Calendar Synchronization', 'bluebird-booking'), __('Calendar Synchronization', 'bluebird-booking'), 'manage_options', 'bbe-calendar-sync', array($this, 'render_sync_page'));
+        add_submenu_page('bbe-bookings', __('iCal Sync', 'bluebird-booking'), __('iCal Sync', 'bluebird-booking'), 'manage_options', 'bbe-calendar-sync', array($this, 'render_sync_page'));
+        // Keep old bookmarks working without showing Blocked Dates in the menu.
+        add_submenu_page(null, __('Blocked Dates', 'bluebird-booking'), __('Blocked Dates', 'bluebird-booking'), 'manage_options', 'bbe-blocked', array($this, 'render_blocked_page'));
 
         // The Suites CPT already appears from registration; add Settings last.
         add_submenu_page('bbe-bookings', __('Settings', 'bluebird-booking'), __('Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
@@ -199,6 +210,7 @@ class BBE_Admin {
                 'confirmCancel'   => __('Cancel this booking?', 'bluebird-booking'),
                 'confirmDelete'   => __('Delete this booking permanently? This cannot be undone.', 'bluebird-booking'),
                 'confirmUnblock'  => __('Remove this blocked range?', 'bluebird-booking'),
+                'calendarRefreshError' => __('The block was removed, but the calendar could not refresh. Reload the page.', 'bluebird-booking'),
                 'confirmFeedRemove' => __('Remove this calendar? Its imported dates will be released when you update the suite.', 'bluebird-booking'),
                 'confirmToken'    => __('Regenerate the export URL? Every previously shared link will stop working.', 'bluebird-booking'),
                 'saveFeedsFirst'  => __('Update the suite before syncing changed calendar connections.', 'bluebird-booking'),
@@ -228,6 +240,26 @@ class BBE_Admin {
     }
 
     /**
+     * Format the UTC instant for new bookings in the WordPress timezone. Old
+     * DATETIMEs have no timezone marker, so the database converts those using
+     * its current session timezone, without rewriting any booking rows.
+     */
+    public function format_booking_received($booking, $format) {
+        if (!empty($booking->created_at_utc) && is_string($booking->created_at_utc)) {
+            $timestamp = strtotime($booking->created_at_utc . ' UTC');
+            if ($timestamp !== false) {
+                return wp_date($format, $timestamp);
+            }
+        }
+        if (isset($booking->bbe_created_timestamp) && is_numeric($booking->bbe_created_timestamp)) {
+            return wp_date($format, (int) $booking->bbe_created_timestamp);
+        }
+        // Invalid or out-of-range historical dates cannot be converted to an
+        // instant. Preserve their stored wall time rather than guessing one.
+        return !empty($booking->created_at) ? mysql2date($format, $booking->created_at) : '—';
+    }
+
+    /**
      * Bookings list.
      */
     public function render_bookings_page() {
@@ -252,6 +284,58 @@ class BBE_Admin {
         $props    = $this->plugin->properties->get_all();
 
         include BBE_PLUGIN_DIR . 'admin/views/bookings.php';
+    }
+
+    /**
+     * Admin-only labels for imported ranges. Use connection names rather than
+     * imported event summaries, which older versions could store in reason.
+     * This is display data only and never changes guest-facing availability.
+     */
+    private function calendar_imported_sources($property, $blocks, $start, $end) {
+        if (!$property || empty($property->post_id)) {
+            return array();
+        }
+
+        $labels = array();
+        foreach ($this->plugin->cpt->get_feeds($property->post_id) as $feed) {
+            if (!is_array($feed) || empty($feed['id']) || !is_string($feed['id'])) {
+                continue;
+            }
+            $name = isset($feed['label']) && is_string($feed['label']) ? trim($feed['label']) : '';
+            $labels[$feed['id']] = $name !== '' ? $name : __('Imported calendar', 'bluebird-booking');
+        }
+
+        $sources = array();
+        foreach ((array) $blocks as $block) {
+            if (!is_object($block) || empty($block->source) || $block->source === 'manual') {
+                continue;
+            }
+            $feed_id = strpos($block->source, 'ical:') === 0 ? substr($block->source, 5) : '';
+            $name = $feed_id !== '' && isset($labels[$feed_id]) ? $labels[$feed_id] : __('Imported calendar', 'bluebird-booking');
+            $sources[] = array('start' => $block->start_date, 'end' => $block->end_date, 'label' => $name);
+        }
+
+        // 1.5.5 snapshots remain authoritative until their first successful
+        // replacement. Label their real event ranges, not unknown-date holds.
+        $done = get_post_meta($property->post_id, BBE_Ical_Sync::LEGACY_DONE, true);
+        $done = is_array($done) ? $done : array();
+        foreach (array('airbnb' => 'Airbnb', 'vrbo' => 'Vrbo') as $provider => $name) {
+            if (!empty($done[$provider])) {
+                continue;
+            }
+            $legacy = get_post_meta($property->post_id, '_bbe_calendar_' . $provider, true);
+            $events = is_array($legacy) && isset($legacy['events']) && is_array($legacy['events']) ? $legacy['events'] : array();
+            foreach ($events as $range) {
+                if (!is_array($range) || count($range) !== 2 || !isset($range[0], $range[1])
+                    || !is_string($range[0]) || !is_string($range[1])
+                    || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $range[0]) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $range[1])
+                    || $range[1] <= $range[0] || $range[0] > $end || $range[1] < $start) {
+                    continue;
+                }
+                $sources[] = array('start' => $range[0], 'end' => $range[1], 'label' => $name);
+            }
+        }
+        return $sources;
     }
 
     /**
@@ -289,23 +373,25 @@ class BBE_Admin {
         $availability = $property ? $this->plugin->availability->get_month_availability($year, $month, $property) : array();
         $bookings     = $property ? $this->plugin->db->get_bookings_in_range($start, $end, $property->id) : array();
         $blocked      = $property ? $this->plugin->db->get_blocked_dates($start, $end, $property->id) : array();
+        $imported_sources = $this->calendar_imported_sources($property, $blocked, $start, $end);
+        $turnover = $this->plugin->db->allows_turnover();
+        $manual_blocks = $this->plugin->db->get_blocked_dates(null, null, 0, 'manual');
+        $selected_property = $property ? (int) $property->id : 0;
         $settings     = $this->plugin->settings->get_all();
 
         include BBE_PLUGIN_DIR . 'admin/views/calendar.php';
     }
 
-    /**
-     * Blocked dates list.
-     */
+    /** Old direct link, kept for bookmarks; the menu now opens the calendar. */
     public function render_blocked_page() {
         if (!current_user_can('manage_options')) {
             wp_die(esc_html__('You do not have sufficient permissions to access this page.', 'bluebird-booking'));
         }
 
-        $property_id  = $this->current_property_id();
-        $blocked_dates = $this->plugin->db->get_blocked_dates(null, null, $property_id);
-        $props        = $this->plugin->properties->get_all();
-        $settings     = $this->plugin->settings->get_all();
+        $selected_property = $this->current_property_id();
+        $manual_blocks = $this->plugin->db->get_blocked_dates(null, null, 0, 'manual');
+        $props = $this->plugin->properties->get_all();
+        $settings = $this->plugin->settings->get_all();
 
         include BBE_PLUGIN_DIR . 'admin/views/blocked.php';
     }
@@ -372,6 +458,9 @@ class BBE_Admin {
 
         $availability = $this->plugin->availability->get_month_availability($year, $month, $property);
         $bookings     = $this->plugin->db->get_bookings_in_range($start, $end, $property ? $property->id : 0);
+        $blocked      = $property ? $this->plugin->db->get_blocked_dates($start, $end, $property->id) : array();
+        $imported_sources = $this->calendar_imported_sources($property, $blocked, $start, $end);
+        $turnover = $this->plugin->db->allows_turnover();
         $settings     = $this->plugin->settings->get_all();
 
         ob_start();
@@ -447,10 +536,12 @@ class BBE_Admin {
         if (!$block) {
             wp_send_json_error(array('message' => __('Block not found.', 'bluebird-booking')));
         }
-        if (isset($block->source) && $block->source !== 'manual') {
+        if (!isset($block->source) || $block->source !== 'manual') {
             wp_send_json_error(array('message' => __('Manage imported dates through the calendar connection.', 'bluebird-booking')));
         }
-        $this->plugin->db->delete_blocked_date($block_id);
+        if ($this->plugin->db->delete_blocked_date($block_id, true) !== 1) {
+            wp_send_json_error(array('message' => __('Could not remove the block. Please refresh and try again.', 'bluebird-booking')));
+        }
 
         wp_send_json_success(array('message' => __('Block removed.', 'bluebird-booking')));
     }

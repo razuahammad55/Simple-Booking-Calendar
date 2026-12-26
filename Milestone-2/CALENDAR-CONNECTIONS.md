@@ -1,7 +1,7 @@
 # Calendar Synchronization
 
-Version 1.5.6 adapts the original root-folder 1.5.1 iCalendar parser, export
-and per-feed blocked-date reconciliation. It does **not** use the 1.5.5
+Version 1.5.7 retains the 1.5.6 adaptation of the original root-folder 1.5.1
+iCalendar parser, export and per-feed blocked-date reconciliation. It does **not** use the 1.5.5
 vendor-based parser. Synchronization shares dates, not guest details, prices
 or other listing settings; it is not a direct booking-platform integration.
 
@@ -14,8 +14,8 @@ or other listing settings; it is not a direct booking-platform integration.
 2. Copy each listing's calendar **export** URL into an import row on that
    suite, give it a label, leave it active and **Update** the suite. Multiple
    rows are supported. `webcal://` is converted to HTTPS.
-3. Under **Bluebird Booking → Calendar Synchronization**, press **Sync all
-   now**. Keep the page open until every active feed reports a result, and
+3. Under **Bluebird Booking → iCal Sync**, press **Sync all now**. Keep the
+   page open until every active feed reports a result, and
    compare all calendars before relying on the connections. The suite editor
    can also sync an individual saved feed.
 4. Set the import refresh interval to 5, 10, 15 or 30 minutes and configure
@@ -28,6 +28,11 @@ releases that source's imported dates; check that the provider is returning the
 right feed. An inactive connection retains its last imported blocks without
 refreshing them. Removing a connection and updating the suite releases only
 its imported dates, not bookings or manual blocks.
+
+On the admin Calendar, **Blocked dates** lists only manually created blocks;
+filter by suite and remove them there. Imported source names are shown on the
+calendar and are managed through **iCal Sync** or the suite's connections.
+The Suites list counts configured import URLs, including paused connections.
 
 The live export is generated on each request from pending and approved website
 bookings and manually blocked dates. When same-day turnover is disabled, it
@@ -51,7 +56,7 @@ URL and use the syntax supported by your host:
 ```
 
 For WordPress installed in a subdirectory, include that directory in the URL;
-the Calendar Synchronization page shows this site's URL. Alternatively, a host
+the iCal Sync page shows this site's URL. Alternatively, a host
 with WP-CLI can schedule `wp cron event run --due-now --path=/path/to/wordpress`
 every minute. Verify the host can execute the command, reach the site, and run
 cron without authentication/firewall blocks. The page's last-run timestamp and
@@ -114,4 +119,14 @@ requests to WordPress, including on subdirectory installations. Verify it in a
 private browser window. The 1.5.1 `?bbe_ical=` form and already shared 1.5.5
 query-string links continue to work after a successful upgrade. A 1.5.1 site
 that had exports disabled or test mode enabled retains that setting; the
-Calendar Synchronization page offers to enable live exports.
+iCal Sync page offers to enable live exports.
+
+Booking received times are displayed in the WordPress timezone. The update
+adds a nullable UTC timestamp column for new bookings without changing existing
+booking records. If the database user cannot add that column, an admin warning
+appears and the upgrade retries; bookings remain available using the legacy
+timestamp. Existing booking `created_at` values are database-generated,
+timezone-less DATETIMEs, interpreted in the database session's current timezone.
+If the database/server timezone has changed since an older booking was created,
+or its local clock repeated an hour at a daylight-saving transition, the
+original instant cannot always be recovered from that value alone.

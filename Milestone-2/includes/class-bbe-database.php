@@ -25,6 +25,11 @@ class BBE_Database {
     /** @var string */
     public $properties_table;
 
+    const BOOKING_UTC_SCHEMA_OPTION = 'bbe_booking_utc_schema_version';
+
+    /** @var bool|null Cached column check for the current request. */
+    private $booking_utc_column = null;
+
     public function __construct() {
         global $wpdb;
 
@@ -39,6 +44,37 @@ class BBE_Database {
      * Bookings
      * ------------------------------------------------------------------- */
 
+    /** Does the additive UTC column exist? Also works with old table schemas. */
+    private function has_booking_utc_column() {
+        if ($this->booking_utc_column === null) {
+            global $wpdb;
+            $wpdb->get_results("SELECT * FROM {$this->bookings_table} LIMIT 0");
+            $this->booking_utc_column = !$wpdb->last_error && in_array('created_at_utc', (array) $wpdb->get_col_info('name'), true);
+        }
+        return $this->booking_utc_column;
+    }
+
+    /**
+     * Add an optional UTC timestamp for new bookings without rewriting old
+     * rows. If ALTER is unavailable, retry later and keep bookings usable.
+     */
+    public function maybe_upgrade_booking_utc() {
+        if (get_option(self::BOOKING_UTC_SCHEMA_OPTION) === '1') {
+            return true;
+        }
+        if (!$this->has_booking_utc_column()) {
+            global $wpdb;
+            $wpdb->query("ALTER TABLE {$this->bookings_table} ADD COLUMN created_at_utc datetime DEFAULT NULL");
+            // Another request may have added it first; always check again.
+            $this->booking_utc_column = null;
+            if (!$this->has_booking_utc_column()) {
+                return false;
+            }
+        }
+        update_option(self::BOOKING_UTC_SCHEMA_OPTION, '1', false);
+        return get_option(self::BOOKING_UTC_SCHEMA_OPTION) === '1';
+    }
+
     /**
      * Insert a booking.
      *
@@ -47,24 +83,28 @@ class BBE_Database {
     public function insert_booking($data) {
         global $wpdb;
 
-        $result = $wpdb->insert(
-            $this->bookings_table,
-            array(
-                'property_id'       => intval($data['property_id']),
-                'booking_reference' => $data['booking_reference'],
-                'guest_name'        => sanitize_text_field($data['guest_name']),
-                'guest_email'       => sanitize_email($data['guest_email']),
-                'guest_phone'       => sanitize_text_field($data['guest_phone']),
-                'guest_count'       => intval($data['guest_count']),
-                'check_in'          => sanitize_text_field($data['check_in']),
-                'check_out'         => sanitize_text_field($data['check_out']),
-                'guest_notes'       => sanitize_textarea_field($data['guest_notes']),
-                'occasion'          => sanitize_text_field(isset($data['occasion']) ? $data['occasion'] : ''),
-                'status'            => 'pending',
-                'source'            => sanitize_key(isset($data['source']) ? $data['source'] : 'website'),
-            ),
-            array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s')
+        $row = array(
+            'property_id'       => intval($data['property_id']),
+            'booking_reference' => $data['booking_reference'],
+            'guest_name'        => sanitize_text_field($data['guest_name']),
+            'guest_email'       => sanitize_email($data['guest_email']),
+            'guest_phone'       => sanitize_text_field($data['guest_phone']),
+            'guest_count'       => intval($data['guest_count']),
+            'check_in'          => sanitize_text_field($data['check_in']),
+            'check_out'         => sanitize_text_field($data['check_out']),
+            'guest_notes'       => sanitize_textarea_field($data['guest_notes']),
+            'occasion'          => sanitize_text_field(isset($data['occasion']) ? $data['occasion'] : ''),
+            'status'            => 'pending',
+            'source'            => sanitize_key(isset($data['source']) ? $data['source'] : 'website'),
         );
+        $formats = array('%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%s');
+        if ($this->has_booking_utc_column()) {
+            // Keep the original database-generated field for compatibility,
+            // while recording an unambiguous instant for new bookings.
+            $row['created_at_utc'] = current_time('mysql', true);
+            $formats[] = '%s';
+        }
+        $result = $wpdb->insert($this->bookings_table, $row, $formats);
 
         return $result ? $wpdb->insert_id : false;
     }
@@ -76,7 +116,7 @@ class BBE_Database {
         global $wpdb;
 
         return $wpdb->get_row(
-            $wpdb->prepare("SELECT * FROM {$this->bookings_table} WHERE id = %d", intval($booking_id))
+            $wpdb->prepare("SELECT *, UNIX_TIMESTAMP(created_at) AS bbe_created_timestamp FROM {$this->bookings_table} WHERE id = %d", intval($booking_id))
         );
     }
 
@@ -87,7 +127,7 @@ class BBE_Database {
         global $wpdb;
 
         return $wpdb->get_row(
-            $wpdb->prepare("SELECT * FROM {$this->bookings_table} WHERE booking_reference = %s", $reference)
+            $wpdb->prepare("SELECT *, UNIX_TIMESTAMP(created_at) AS bbe_created_timestamp FROM {$this->bookings_table} WHERE booking_reference = %s", $reference)
         );
     }
 
@@ -185,7 +225,9 @@ class BBE_Database {
         }
         $total = intval($wpdb->get_var($count_sql));
 
-        $sql      = "SELECT * FROM {$this->bookings_table} WHERE $where_sql ORDER BY $orderby $order LIMIT %d OFFSET %d";
+        // created_at is a database-generated DATETIME in the database session's
+        // timezone. Convert it to an instant before applying the WP timezone.
+        $sql      = "SELECT *, UNIX_TIMESTAMP(created_at) AS bbe_created_timestamp FROM {$this->bookings_table} WHERE $where_sql ORDER BY $orderby $order LIMIT %d OFFSET %d";
         $values[] = $per_page;
         $values[] = $offset;
 
@@ -302,9 +344,11 @@ class BBE_Database {
     }
 
     /**
-     * All blocked dates, optionally scoped to a property + range.
+     * Blocked dates, optionally scoped to a property, range and exact source.
+     * The source filter is used by the admin's manual-only list; availability
+     * and exports continue to use their existing queries.
      */
-    public function get_blocked_dates($start_date = null, $end_date = null, $property_id = 0) {
+    public function get_blocked_dates($start_date = null, $end_date = null, $property_id = 0, $source = null) {
         global $wpdb;
 
         $sql    = "SELECT * FROM {$this->blocked_table} WHERE 1=1";
@@ -313,6 +357,11 @@ class BBE_Database {
         if ($property_id) {
             $sql     .= ' AND property_id = %d';
             $values[] = intval($property_id);
+        }
+
+        if ($source !== null) {
+            $sql     .= ' AND source = %s';
+            $values[] = $source;
         }
 
         if ($start_date && $end_date) {
@@ -379,12 +428,19 @@ class BBE_Database {
     }
 
     /**
-     * Delete a blocked date.
+     * Delete a blocked date. Admin removal is constrained to manual rows in
+     * the delete itself, not just by a preceding read.
      */
-    public function delete_blocked_date($blocked_id) {
+    public function delete_blocked_date($blocked_id, $manual_only = false) {
         global $wpdb;
 
-        return $wpdb->delete($this->blocked_table, array('id' => intval($blocked_id)), array('%d'));
+        $where = array('id' => intval($blocked_id));
+        $format = array('%d');
+        if ($manual_only) {
+            $where['source'] = 'manual';
+            $format[] = '%s';
+        }
+        return $wpdb->delete($this->blocked_table, $where, $format);
     }
 
     /**

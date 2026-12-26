@@ -39,6 +39,54 @@ class BBE_CPT {
         add_action('before_delete_post', array($this, 'delete_suite_data'));
         add_action('admin_notices', array($this, 'calendar_notice'));
         add_action('admin_head', array($this, 'admin_styles'));
+        add_filter('manage_' . BBE_POST_TYPE . '_posts_columns', array($this, 'suite_columns'));
+        add_action('manage_' . BBE_POST_TYPE . '_posts_custom_column', array($this, 'render_suite_column'), 10, 2);
+    }
+
+    /**
+     * Show the current nightly rate and configured imports on the suite list.
+     */
+    public function suite_columns($columns) {
+        $extra = array(
+            'bbe_rate' => __('Rate Per Night', 'bluebird-booking'),
+            'bbe_calendar_sync' => __('Calendar Sync', 'bluebird-booking'),
+        );
+        $result = array();
+        foreach ($columns as $key => $label) {
+            if ($key === 'date') {
+                $result = array_merge($result, $extra);
+            }
+            $result[$key] = $label;
+        }
+        return isset($result['bbe_rate']) ? $result : array_merge($result, $extra);
+    }
+
+    public function render_suite_column($column, $post_id) {
+        if ($column === 'bbe_rate') {
+            $raw = get_post_meta($post_id, self::META_RATE, true);
+            if ($raw === '' || !is_numeric($raw) || !is_finite((float) $raw) || (float) $raw < 0) {
+                echo '&mdash;';
+                return;
+            }
+            $rate = round((float) $raw, 2);
+            $currency = $this->plugin->settings->get('currency_symbol', '$');
+            echo esc_html($currency . number_format_i18n($rate, fmod($rate, 1) === 0.0 ? 0 : 2));
+            return;
+        }
+
+        if ($column === 'bbe_calendar_sync') {
+            $count = 0;
+            foreach ($this->get_feeds($post_id) as $feed) {
+                // A paused connection is still a configured import URL.
+                if (is_array($feed) && isset($feed['url']) && is_string($feed['url']) && trim($feed['url']) !== '') {
+                    $count++;
+                }
+            }
+            $text = $count
+                ? sprintf(_n('%d calendar', '%d calendars', $count, 'bluebird-booking'), $count)
+                : __('No calendar', 'bluebird-booking');
+            echo '<span class="bbe-sync-indicator ' . ($count ? 'is-configured' : 'is-empty') . '"><span class="bbe-sync-dot" aria-hidden="true"></span>' . esc_html($text) . '</span>';
+        }
     }
 
     /**

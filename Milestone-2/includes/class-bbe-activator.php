@@ -56,6 +56,7 @@ class BBE_Activator {
             status varchar(20) NOT NULL DEFAULT 'pending',
             source varchar(30) NOT NULL DEFAULT 'website',
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            created_at_utc datetime DEFAULT NULL,
             updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
             UNIQUE KEY booking_reference (booking_reference),

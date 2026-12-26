@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.5.6
+ * Version: 1.5.7
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.5.6');
+define('BBE_VERSION', '1.5.7');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -170,9 +170,10 @@ final class Bluebird_Booking {
         $this->ical_feed->init();
     }
 
-    /** Upgrade the additive calendar schema and retain older connections. */
+    /** Apply additive upgrades without replacing existing bookings or feeds. */
     public function maybe_upgrade() {
         $this->ical_sync->maybe_upgrade();
+        $this->db->maybe_upgrade_booking_utc();
     }
 
     /**

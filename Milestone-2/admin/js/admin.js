@@ -30,23 +30,56 @@
 
     /* ------------------------------------------------------------------ modal */
 
+    var modalTrigger = null;
+    var previousOverflow = '';
+
     function openModal(html) {
-        $('#bbe-modal-body').html(html);
-        $('#bbe-modal').prop('hidden', false);
-        $('body').css('overflow', 'hidden');
+        var $modal = $('#bbe-modal');
+        if (!$modal.length) return;
+        if ($modal.prop('hidden')) {
+            modalTrigger = document.activeElement;
+            previousOverflow = document.body.style.overflow;
+        }
+        if (typeof html === 'string') {
+            $('#bbe-modal-body').html(html);
+        }
+        $modal.prop('hidden', false);
+        document.body.style.overflow = 'hidden';
+        $modal.find('.bbe-modal-x').trigger('focus');
     }
 
     function closeModal() {
-        $('#bbe-modal').prop('hidden', true);
-        $('#bbe-modal-body').empty();
-        $('body').css('overflow', '');
+        var $modal = $('#bbe-modal');
+        if (!$modal.length || $modal.prop('hidden')) return;
+        $modal.prop('hidden', true);
+        if (!$modal.data('persistent')) {
+            $('#bbe-modal-body').empty();
+        }
+        document.body.style.overflow = previousOverflow;
+        if (modalTrigger && document.contains(modalTrigger)) modalTrigger.focus();
+        modalTrigger = null;
     }
 
     $(document).on('click', '[data-bbe-close]', closeModal);
 
-    $(document).on('keyup', function (event) {
-        if (event.key === 'Escape' && !$('#bbe-modal').prop('hidden')) {
+    $(document).on('keydown', function (event) {
+        var $modal = $('#bbe-modal');
+        if (!$modal.length || $modal.prop('hidden')) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
             closeModal();
+        } else if (event.key === 'Tab') {
+            var $focusable = $modal.find('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]').filter(':visible');
+            if (!$focusable.length) return;
+            var first = $focusable.first()[0];
+            var last = $focusable.last()[0];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
         }
     });
 
@@ -128,7 +161,43 @@
             });
     });
 
-    /* ------------------------------------------------------ blocked dates page */
+    /* -------------------------------------------------------- manual blocks */
+
+    function filterManualBlocks() {
+        var property = String($('#bbe-manual-blocks-filter').val() || '0');
+        var visible = 0;
+        $('#bbe-manual-blocks-table tbody tr').each(function () {
+            var show = property === '0' || String($(this).data('property')) === property;
+            $(this).prop('hidden', !show);
+            if (show) visible++;
+        });
+        $('#bbe-manual-table-wrap').prop('hidden', visible === 0);
+        $('#bbe-manual-blocks-empty').prop('hidden', visible !== 0);
+    }
+
+    function refreshAdminCalendar() {
+        var $calendar = $('#bbe-cal-wrap');
+        if (!$calendar.length || !$calendar.data('property')) return;
+        post('bbe_admin_get_calendar', {
+            year: $calendar.data('year'),
+            month: $calendar.data('month'),
+            property: $calendar.data('property')
+        }).done(function (res) {
+            if (res && res.success && res.data && typeof res.data.html === 'string') {
+                $calendar.html(res.data.html);
+            } else {
+                window.alert(t('calendarRefreshError', 'The block was removed, but the calendar could not refresh. Reload the page.'));
+            }
+        }).fail(function () {
+            window.alert(t('calendarRefreshError', 'The block was removed, but the calendar could not refresh. Reload the page.'));
+        });
+    }
+
+    $('#bbe-manual-blocks-trigger').on('click', function () {
+        filterManualBlocks();
+        openModal();
+    });
+    $(document).on('change', '#bbe-manual-blocks-filter', filterManualBlocks);
 
     $(document).on('click', '.bbe-btn-unblock', function () {
         var $btn = $(this);
@@ -140,8 +209,15 @@
         busy($btn);
 
         post('bbe_delete_blocked_date', { block_id: $btn.data('id') })
-            .done(function () {
-                window.location.reload();
+            .done(function (res) {
+                if (!res || !res.success) {
+                    window.alert((res && res.data && res.data.message) || t('error', 'Something went wrong.'));
+                    unbusy($btn);
+                    return;
+                }
+                $btn.closest('tr').remove();
+                filterManualBlocks();
+                refreshAdminCalendar();
             })
             .fail(function (xhr) {
                 var message = xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message;
