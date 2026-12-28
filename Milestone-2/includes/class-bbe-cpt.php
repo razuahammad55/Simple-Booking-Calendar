@@ -340,8 +340,11 @@ class BBE_CPT {
 
     /**
      * Gallery attachment IDs for a suite post.
+     *
+     * @param int $post_id Suite post ID.
+     * @return int[] Attachment IDs in gallery order.
      */
-    private function get_gallery_ids($post_id) {
+    public function get_gallery_ids($post_id) {
         $raw = get_post_meta($post_id, self::META_GALLERY, true);
 
         if (is_string($raw) && $raw !== '') {

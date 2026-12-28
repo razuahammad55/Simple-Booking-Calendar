@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.5.7
+ * Version: 1.5.8
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.5.7');
+define('BBE_VERSION', '1.5.8');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -68,6 +68,7 @@ require_once BBE_PLUGIN_DIR . 'includes/class-bbe-notifications.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-settings.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-admin.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-frontend.php';
+require_once BBE_PLUGIN_DIR . 'includes/class-bbe-suite-listing.php';
 // Calendar import/export is adapted from the original 1.5.1 implementation.
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-parser.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-ical-feed.php';
@@ -109,6 +110,9 @@ final class Bluebird_Booking {
 
     /** @var BBE_Frontend */
     public $frontend;
+
+    /** @var BBE_Suite_Listing */
+    public $suite_listing;
 
     /** @var BBE_Ical_Sync */
     public $ical_sync;
@@ -164,6 +168,7 @@ final class Bluebird_Booking {
         $this->notifications = new BBE_Notifications($this);
         $this->settings    = new BBE_Settings($this);
         $this->frontend    = new BBE_Frontend($this);
+        $this->suite_listing = new BBE_Suite_Listing($this);
         $this->admin       = new BBE_Admin($this);
         $this->ical_sync   = new BBE_Ical_Sync($this);
         $this->ical_feed   = new BBE_Ical_Feed($this);
