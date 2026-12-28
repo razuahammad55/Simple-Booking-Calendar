@@ -203,6 +203,17 @@ rebuilds rewrite rules automatically the next time WordPress loads, but visit
 
 ---
 
+## Milestone-2 suite listings
+
+The `Milestone-2` plugin automatically displays its public Suites archive as a
+responsive grid of nine suites per page. To place the same grid on the Rooms
+page or another page, use `[bluebird_suites]` (or `[bbe_suites]`). Both the
+archive and shortcode add pagination when more than nine suites are published.
+See [Milestone-2/SUITES.md](Milestone-2/SUITES.md) for the card fields and
+setup details.
+
+---
+
 ## Placing the calendar
 
 The widget works in three ways, and all three share one view
