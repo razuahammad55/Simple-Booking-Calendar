@@ -106,6 +106,25 @@ async function firstTitle(page) {
         await page.waitForLoadState('networkidle');
         check(await firstTitle(page) === 'Listing Fixture Suite 10', 'shortcode previous link works');
 
+        await page.goto(state.limited, { waitUntil: 'networkidle' });
+        check(await page.locator('.bbe-suite-card').count() === 3 && await firstTitle(page) === 'Listing Fixture Suite 19', 'limited shortcode shows only three newest suites');
+        check((await page.locator('.bbe-suite-card .bbe-suite-title').last().innerText()).includes('Suite 17'), 'limited shortcode stops after the third newest suite');
+        check(await page.locator('.bbe-suites-pagination').count() === 0, 'limited shortcode has no pagination');
+        check(await page.locator('#bbe-suites-css').count() === 1, 'limited shortcode loads its stylesheet');
+        // Simulate the full-width page-builder row needed for three columns.
+        await page.locator('.bbe-suites').evaluate(el => { el.style.width = '1200px'; el.style.maxWidth = 'none'; });
+        check(await columns(page) === 3, 'limited grid has three columns when desktop space permits');
+        const limitedRows = await page.locator('.bbe-suite-card').evaluateAll(els => new Set(els.map(el => Math.round(el.getBoundingClientRect().top))).size);
+        check(limitedRows === 1, 'the three limited suites occupy one desktop row');
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator('.bbe-suites').evaluate(el => { el.style.width = ''; el.style.maxWidth = ''; });
+        check(await columns(page) === 1, 'limited shortcode automatically uses one mobile column');
+        check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'limited shortcode does not overflow on mobile');
+        const limitedSeparator = state.limited.includes('?') ? '&' : '?';
+        await page.goto(`${state.limited}${limitedSeparator}bbe_suites_page=2`, { waitUntil: 'networkidle' });
+        check(await page.locator('.bbe-suite-card').count() === 3 && await firstTitle(page) === 'Listing Fixture Suite 19' && await page.locator('.bbe-suites-pagination').count() === 0, 'a page query cannot change the limited selection');
+        await page.setViewportSize({ width: 1440, height: 1000 });
+
         await page.goto(state.dynamic, { waitUntil: 'networkidle' });
         check(await page.locator('.bbe-suite-card').count() === 9, 'page-builder-injected shortcode renders');
         check(await page.locator('#bbe-suites-css').count() === 1, 'dynamically rendered shortcode loads its stylesheet');

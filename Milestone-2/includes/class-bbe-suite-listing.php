@@ -76,28 +76,46 @@ class BBE_Suite_Listing {
         wp_enqueue_style('bbe-suites');
     }
 
-    /** Render nine published suites per page in any page or shortcode block. */
-    public function render_shortcode($atts = array()) {
+    /** Render the paginated grid, or a fixed number of the newest suites. */
+    public function render_shortcode($atts = array(), $content = null, $tag = 'bluebird_suites') {
+        $atts = shortcode_atts(array('limit' => ''), (array) $atts, $tag);
+        $raw_limit = isset($atts['limit']) && is_scalar($atts['limit']) ? trim((string) $atts['limit']) : '';
+        // A positive limit is a fixed, unpaginated selection. Keep the
+        // existing maximum of nine cards per grid; invalid values use the
+        // regular paginated shortcode instead.
+        $limit = ctype_digit($raw_limit) && (int) $raw_limit > 0
+            ? min((int) $raw_limit, self::PER_PAGE) : 0;
+
         $page = 1;
-        // This public query argument only selects a results page; no action is performed.
-        if (isset($_GET[self::SHORTCODE_PAGE_VAR]) && is_scalar($_GET[self::SHORTCODE_PAGE_VAR])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        // A fixed selection always shows the newest suites, even when another
+        // grid on the same page has a pagination argument in the URL.
+        if (!$limit && isset($_GET[self::SHORTCODE_PAGE_VAR]) && is_scalar($_GET[self::SHORTCODE_PAGE_VAR])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
             $page = max(1, absint(wp_unslash($_GET[self::SHORTCODE_PAGE_VAR]))); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         }
 
         $args = array(
             'post_type'           => BBE_POST_TYPE,
             'post_status'         => 'publish',
-            'posts_per_page'      => self::PER_PAGE,
+            'posts_per_page'      => $limit ? $limit : self::PER_PAGE,
             'paged'               => $page,
             'orderby'             => array('date' => 'DESC', 'ID' => 'DESC'),
             'ignore_sticky_posts' => true,
         );
+        if ($limit) {
+            $args['no_found_rows'] = true;
+        }
         $query = new WP_Query($args);
+        // A theme may override secondary query limits. Never render more than
+        // the requested fixed selection even if its query fetched extra posts.
+        if ($limit && is_array($query->posts) && count($query->posts) > $limit) {
+            $query->posts = array_slice($query->posts, 0, $limit);
+            $query->post_count = count($query->posts);
+        }
 
         // WordPress does not calculate found rows for an empty out-of-range
         // page. Query page one only in that case, then show the last page if
         // a stale link points past the end after suites have been removed.
-        if (empty($query->posts) && $page > 1) {
+        if (!$limit && empty($query->posts) && $page > 1) {
             $args['paged'] = 1;
             $first = new WP_Query($args);
             $page = max(1, (int) $first->max_num_pages);
@@ -109,7 +127,7 @@ class BBE_Suite_Listing {
             }
         }
 
-        return $this->render_grid($query, $page, false);
+        return $this->render_grid($query, $page, false, !$limit);
     }
 
     /** Render the main query using the same cards as the shortcode. */
@@ -192,11 +210,11 @@ class BBE_Suite_Listing {
      * Render without changing the global post, so a shortcode embedded in a
      * page or a widget cannot interfere with the surrounding theme loop.
      */
-    private function render_grid($query, $page, $archive) {
+    private function render_grid($query, $page, $archive, $show_pagination = true) {
         $this->enqueue_assets();
         $accent = sanitize_hex_color($this->plugin->settings->get('brand_accent', '#2c3b91'));
         $accent = $accent ? $accent : '#2c3b91';
-        $pagination = $this->pagination($query, $page, $archive);
+        $pagination = $show_pagination ? $this->pagination($query, $page, $archive) : '';
 
         ob_start();
         include BBE_PLUGIN_DIR . 'public/views/suite-grid.php';
