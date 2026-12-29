@@ -100,6 +100,8 @@ try {
     $empty = do_shortcode('[bluebird_suites]');
     listing_test(strpos($empty, 'No suites are available right now.') !== false, 'empty grid has a useful message');
     listing_test(strpos($empty, 'bbe-suites-pagination') === false, 'empty grid has no pagination');
+    $empty_limited = do_shortcode('[bluebird_suites limit="3"]');
+    listing_test(strpos($empty_limited, 'No suites are available right now.') !== false && strpos($empty_limited, 'bbe-suites-pagination') === false, 'limited grid handles an empty site');
 
     $featured = listing_image('fixture-featured', array(160, 120, 90));
     $gallery1 = listing_image('fixture-gallery-1', array(80, 120, 90));
@@ -111,6 +113,10 @@ try {
     $suites = array();
     for ($i = 1; $i <= 19; $i++) {
         $suites[$i] = listing_suite($i);
+        if ($i === 1) {
+            $limited = listing_dom(do_shortcode('[bluebird_suites limit="3"]'));
+            listing_test(listing_nodes($limited, 'bbe-suite-card')->length === 1 && listing_nodes($limited, 'bbe-suites-pagination')->length === 0, 'limit shows fewer cards when fewer suites exist');
+        }
         if ($i === 9) {
             $html = do_shortcode('[bluebird_suites]');
             $xpath = listing_dom($html);
@@ -150,7 +156,8 @@ try {
 
     $rooms = wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Rooms', 'post_name' => 'rooms', 'post_content' => 'Before [bluebird_suites] After'));
     $dynamic = wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Dynamic Grid', 'post_name' => 'dynamic-grid', 'post_content' => 'Grid injected by a page builder.'));
-    listing_test($rooms > 0 && $dynamic > 0 && $draft > 0 && $private > 0, 'create test pages and non-public suites');
+    $limited_page = wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Limited Grid', 'post_name' => 'limited-grid', 'post_content' => '[bluebird_suites limit="3"]'));
+    listing_test($rooms > 0 && $dynamic > 0 && $limited_page > 0 && $draft > 0 && $private > 0, 'create test pages and non-public suites');
     update_option('permalink_structure', '/%postname%/');
     global $wp_rewrite;
     $wp_rewrite->init();
@@ -244,6 +251,38 @@ try {
     $explore = $relative->query('.//a[contains(concat(" ", normalize-space(@class), " "), " bbe-suite-explore ")]', $first)->item(0);
     listing_test($explore && $explore->getAttribute('href') === get_permalink($suites[19]), 'Explore Suite links to the individual suite');
 
+    $limited_html = do_shortcode('[bluebird_suites limit="3"]');
+    $limited_xpath = listing_dom($limited_html);
+    $limited_cards = listing_nodes($limited_xpath, 'bbe-suite-card');
+    listing_test($limited_cards->length === 3 && strpos($limited_cards->item(0)->textContent, 'Suite 19') !== false && strpos($limited_cards->item(2)->textContent, 'Suite 17') !== false, 'limit=3 shows only the three newest published suites');
+    listing_test(listing_nodes($limited_xpath, 'bbe-suites-pagination')->length === 0 && strpos($limited_html, 'Suite 16') === false, 'limited grid has no pagination or extra suite');
+    listing_test($post->ID === $rooms && strpos($limited_cards->item(0)->textContent, '3 photos') !== false, 'limited grid preserves the surrounding post and normal card content');
+    $alias = listing_dom(do_shortcode('[bbe_suites limit="3"]'));
+    listing_test(listing_nodes($alias, 'bbe-suite-card')->length === 3 && listing_nodes($alias, 'bbe-suites-pagination')->length === 0, 'shorter shortcode alias supports the same limit');
+    $override = function ($query) {
+        if (!$query->is_main_query() && $query->get('post_type') === BBE_POST_TYPE && (int) $query->get('posts_per_page') === 3) {
+            $query->set('posts_per_archive_page', 4);
+            $query->set('nopaging', true);
+            $query->set('no_found_rows', false);
+        }
+    };
+    add_action('pre_get_posts', $override, 5);
+    $overridden = listing_dom(do_shortcode('[bluebird_suites limit="3"]'));
+    remove_action('pre_get_posts', $override, 5);
+    listing_test(listing_nodes($overridden, 'bbe-suite-card')->length === 3 && listing_nodes($overridden, 'bbe-suites-pagination')->length === 0, 'limit still displays only three when a theme overrides the secondary query');
+    $one = listing_dom(do_shortcode('[bluebird_suites limit="1"]'));
+    listing_test(listing_nodes($one, 'bbe-suite-card')->length === 1 && listing_nodes($one, 'bbe-suites-pagination')->length === 0, 'limit=1 shows one suite without pagination');
+    $nine = listing_dom(do_shortcode('[bluebird_suites limit="9"]'));
+    listing_test(listing_nodes($nine, 'bbe-suite-card')->length === 9 && listing_nodes($nine, 'bbe-suites-pagination')->length === 0, 'explicit limit=9 is fixed rather than paginated');
+    $over = listing_dom(do_shortcode('[bluebird_suites limit="999999999999999999999999"]'));
+    listing_test(listing_nodes($over, 'bbe-suite-card')->length === 9 && listing_nodes($over, 'bbe-suites-pagination')->length === 0, 'large limits are capped at nine without overflowing');
+    foreach (array('0', '-3', '3.5', '3e2', 'invalid', '') as $invalid_limit) {
+        $invalid = listing_dom(do_shortcode('[bluebird_suites limit="' . $invalid_limit . '"]'));
+        listing_test(listing_nodes($invalid, 'bbe-suite-card')->length === 9 && listing_nodes($invalid, 'bbe-suites-pagination')->length === 1, 'invalid limit falls back to the paginated grid: ' . $invalid_limit);
+    }
+    $invalid = listing_dom($plugin->suite_listing->render_shortcode(array('limit' => array('3'))));
+    listing_test(listing_nodes($invalid, 'bbe-suite-card')->length === 9 && listing_nodes($invalid, 'bbe-suites-pagination')->length === 1, 'non-scalar limit safely falls back to the paginated grid');
+
     $_GET['bbe_suites_page'] = '2';
     $_SERVER['REQUEST_URI'] = '/rooms/?campaign=summer&bbe_suites_page=2';
     $page2 = do_shortcode('[bbe_suites]');
@@ -251,6 +290,10 @@ try {
     $cards = listing_nodes($xpath, 'bbe-suite-card');
     listing_test($cards->length === 9 && strpos($cards->item(0)->textContent, 'Suite 10') !== false && strpos($cards->item(8)->textContent, 'Suite 02') !== false, 'shortcode page two shows the next nine older suites');
     listing_test(strpos($page2, 'bbe_suites_page=3') !== false && strpos($page2, 'campaign=summer') !== false, 'shortcode pagination retains other query parameters');
+    $mixed = listing_dom(do_shortcode('[bluebird_suites limit="3"][bluebird_suites]'));
+    $mixed_cards = listing_nodes($mixed, 'bbe-suite-card');
+    listing_test($mixed_cards->length === 12 && strpos($mixed_cards->item(0)->textContent, 'Suite 19') !== false && strpos($mixed_cards->item(2)->textContent, 'Suite 17') !== false && strpos($mixed_cards->item(3)->textContent, 'Suite 10') !== false, 'limited and paginated grids independently show the correct suites on page two');
+    listing_test(listing_nodes($mixed, 'bbe-suites-pagination')->length === 1, 'only the unlimited grid gets pagination when both shortcodes share a page');
     $_GET['bbe_suites_page'] = '3';
     $_SERVER['REQUEST_URI'] = '/rooms/?bbe_suites_page=3';
     $xpath = listing_dom(do_shortcode('[bluebird_suites]'));
@@ -275,6 +318,7 @@ try {
     file_put_contents(ABSPATH . '.bbe-listing-state.json', wp_json_encode(array(
         'rooms' => get_permalink($rooms),
         'dynamic' => get_permalink($dynamic),
+        'limited' => get_permalink($limited_page),
         'archive' => get_post_type_archive_link(BBE_POST_TYPE),
         'featured_suite' => get_permalink($suites[19]),
         'auto_suite' => get_permalink($suites[17]),

@@ -16,8 +16,8 @@ php -r 'define("BBE_TEST_FIXTURE", true); require "tests/suite-listing/wordpress
 
 The fixture tests empty, nine-, ten- and nineteen-suite cases, main-content
 truncation (including Unicode and password protection), gallery/featured image
-separation, missing values, ordering, links, shortcode pagination, and
-preservation of the surrounding WordPress post. It writes
+separation, missing values, ordering, links, shortcode pagination and fixed
+limits, and preservation of the surrounding WordPress post. It writes
 `.bbe-listing-state.json` to the disposable WordPress root for the browser
 suite. Check the success message as well as the exit status.
 
