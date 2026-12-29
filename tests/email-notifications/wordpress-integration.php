@@ -27,6 +27,19 @@ require_once ABSPATH . WPINC . '/PHPMailer/Exception.php';
 
 class BBE_Email_Fixture_Mailer extends PHPMailer\PHPMailer\PHPMailer {
     public $raise_exception = false;
+    public $embedding_behavior = 'normal';
+    public function addEmbeddedImage($path, $cid, $name = '', $encoding = 'base64', $type = '', $disposition = 'inline') {
+        if ($this->embedding_behavior === 'fail' || ($this->embedding_behavior === 'fail-one' && strpos($cid, 'clock-blue') !== false)) {
+            return false;
+        }
+        if ($this->embedding_behavior === 'throw') {
+            throw new RuntimeException('Fixture embedding failure');
+        }
+        if ($this->embedding_behavior === 'throw-error') {
+            throw new Error('Fixture embedding error');
+        }
+        return parent::addEmbeddedImage($path, $cid, $name, $encoding, $type, $disposition);
+    }
     public function send() {
         global $bbe_captured_mail;
         if ($this->raise_exception) {
@@ -42,6 +55,7 @@ class BBE_Email_Fixture_Mailer extends PHPMailer\PHPMailer\PHPMailer {
             'reply_to' => $this->getReplyToAddresses(),
             'subject' => $this->Subject,
             'body' => $this->Body,
+            'attachments' => $this->getAttachments(),
             'from' => $this->From,
             'from_name' => $this->FromName,
             'content_type' => $this->ContentType,
@@ -126,6 +140,39 @@ function bbe_email_link($html, $label) {
     }
     return '';
 }
+function bbe_email_check_icons($mail, $expected) {
+    $doc = new DOMDocument();
+    $doc->loadHTML('<?xml encoding="UTF-8">' . $mail['body'], LIBXML_NOERROR | LIBXML_NOWARNING);
+    $names = array();
+    $attachments = array();
+    foreach ($mail['attachments'] as $attachment) {
+        if ($attachment[6] === 'inline') {
+            $attachments[$attachment[7]] = $attachment;
+        }
+    }
+    bbe_email_check(strpos($mail['mime'], 'multipart/related') !== false, 'message has related inline MIME parts');
+    foreach ($doc->getElementsByTagName('img') as $image) {
+        $name = $image->getAttribute('data-icon');
+        bbe_email_check((bool) preg_match('/^[a-z-]+$/', $name), 'email icon has a fixed, safe name');
+        $cid = 'bbe-email-' . $name . '@bluebird-booking';
+        bbe_email_check($image->getAttribute('src') === 'cid:' . $cid, 'icon references its inline MIME part');
+        $file = BBE_PLUGIN_DIR . 'public/images/email/' . $name . '.png';
+        $dimensions = is_file($file) ? getimagesize($file) : false;
+        bbe_email_check($dimensions && $dimensions[0] === 96 && $dimensions[1] === 96 && $dimensions[2] === IMAGETYPE_PNG, 'icon is a bundled, high-resolution PNG');
+        bbe_email_check(isset($attachments[$cid]) && $attachments[$cid][0] === $file && $attachments[$cid][4] === 'image/png', 'referenced PNG is attached inline');
+        bbe_email_check(substr_count($mail['mime'], 'Content-ID: <' . $cid . '>') === 1, 'inline Content-ID appears once in MIME');
+        $pattern = '/Content-ID:\\s*<' . preg_quote($cid, '/') . '>\\r?\\nContent-Disposition:\\s*inline;[^\\r\\n]*\\r?\\n\\r?\\n([A-Za-z0-9+\\/\\s=]+?)(?=\\r?\\n--)/';
+        $matched = preg_match($pattern, $mail['mime'], $match);
+        $decoded = $matched ? base64_decode(preg_replace('/\\s+/', '', $match[1]), true) : false;
+        bbe_email_check($decoded !== false && $decoded === file_get_contents($file), 'MIME part contains the exact PNG bytes');
+        bbe_email_check($image->hasAttribute('alt') && $image->getAttribute('alt') === '', 'decorative icon has empty alternative text');
+        $names[] = $name;
+    }
+    bbe_email_check(count($attachments) === count(array_unique($names)), 'each used icon is embedded once, with no unrelated attachments');
+    foreach ($expected as $name) {
+        bbe_email_check(in_array($name, $names, true), 'message includes ' . $name . ' icon');
+    }
+}
 function bbe_email_fixture($name, $html) {
     $dir = ABSPATH . '.bbe-email-fixtures';
     if (!is_dir($dir) && !wp_mkdir_p($dir)) {
@@ -187,13 +234,17 @@ try {
         bbe_email_check(strpos($mail['body'], $reference) !== false && strpos($mail['body'], 'Sky &amp; Blue Suite') !== false, 'real reference and escaped suite name appear');
         bbe_email_check(strpos($mail['body'], date_i18n('M j, Y', strtotime($start))) !== false && strpos($mail['body'], date_i18n('M j, Y', strtotime($end))) !== false, 'real dates use configured format');
         bbe_email_check(strpos($mail['body'], '@media screen and (max-width: 520px)') !== false && strpos($mail['body'], 'role="presentation"') !== false, 'responsive, table-based HTML shell');
+        bbe_email_check(strpos($mail['body'], 'max-width:800px') !== false && strpos($mail['body'], 'width="800"') !== false, 'desktop and Outlook shells both allow 800px');
+        bbe_email_check(strpos($mail['body'], 'background-color:#102276') !== false, 'default header matches the navy mockup');
     }
+    bbe_email_check_icons($admin, array('bell-white', 'person-blue', 'people-blue', 'mail-blue', 'phone-blue', 'note-blue', 'arrow-white'));
+    bbe_email_check_icons($pending, array('house-white', 'clock-blue', 'shield-blue'));
     bbe_email_check(empty($admin['reply_to']) && isset($pending['reply_to']['owner@example.test']), 'guest Reply-To targets owner while admin headers remain unchanged');
     bbe_email_check(strpos($admin['body'], 'Clara Vance') !== false && strpos($admin['body'], 'clara@example.test') !== false && strpos($admin['body'], '(555) 234-8910') !== false, 'admin receives guest contact details');
-    bbe_email_check(strpos($admin['body'], 'Anniversary &amp; roses') !== false && strpos($admin['body'], '<br') !== false, 'admin receives escaped multiline notes');
+    bbe_email_check(strpos($admin['body'], 'Arrival notes:') !== false && strpos($admin['body'], 'Anniversary &amp; roses') !== false && strpos($admin['body'], '<br') !== false, 'admin receives escaped multiline arrival notes');
     bbe_email_check(strpos($admin['body'], 'Action Required') !== false && strpos($admin['body'], 'Estimated total') !== false && strpos($admin['body'], '$901.50') !== false, 'admin request shows status and current-rate estimate');
     bbe_email_check(strpos($pending['body'], 'Pending Owner Approval') !== false && strpos($pending['body'], 'Thank you, Clara') !== false, 'guest request has pending badge and greeting');
-    bbe_email_check(strpos($pending['body'], '2-night minimum') !== false && strpos($pending['body'], '$300.50') !== false && strpos($pending['body'], '$901.50') !== false && strpos($pending['body'], 'Current estimate') !== false, 'guest request shows actual minimum, rate and estimated total');
+    bbe_email_check(strpos($pending['body'], '2-night min') !== false && strpos($pending['body'], '$300.50') !== false && strpos($pending['body'], '$901.50') !== false && strpos($pending['body'], 'Current estimate') !== false, 'guest request shows actual minimum, rate and estimated total');
     bbe_email_check(strpos($pending['body'], 'No payment is collected through the booking form') !== false && strpos($pending['body'], 'payment instructions with you directly') !== false, 'guest sees manual payment flow');
     bbe_email_check(strpos($pending['body'], 'Anniversary &amp; roses') === false && strpos($pending['body'], '(555) 234-8910') === false, 'guest notes and phone are not copied into the guest email');
     bbe_email_check(strpos($pending['body'], 'Paid in full') === false && strpos($pending['body'], '3:00 PM') === false && strpos($pending['body'], '11:00 AM') === false, 'request does not invent paid status or arrival times');
@@ -208,7 +259,7 @@ try {
     $plugin->admin->render_bookings_page();
     $review_page = ob_get_clean();
     bbe_email_check(strpos($review_page, 'data-id="' . $id . '"') !== false && strpos($review_page, $reference) !== false && strpos($review_page, 'bbe-btn-approve') !== false, 'review link renders the booking and its admin actions');
-    bbe_email_check(strpos(bbe_email_link($admin['body'], 'Email guest'), 'mailto:clara@example.test?subject=') === 0, 'email button opens the guest address');
+    bbe_email_check(strpos(bbe_email_link($admin['body'], 'Email Clara'), 'mailto:clara@example.test?subject=') === 0, 'personalized email button opens the guest address');
     bbe_email_fixture('admin', $admin['body']);
     bbe_email_fixture('pending', $pending['body']);
 
@@ -227,7 +278,8 @@ try {
     $approved = end($bbe_captured_mail);
     bbe_email_check($approved['to'][0][0] === 'clara@example.test' && $approved['subject'] === 'Approved ' . $reference . ' | Sky & Blue Suite | Bluebird & Estate', 'approval recipient and subject');
     bbe_email_check(isset($approved['reply_to']['owner@example.test']) && strpos($approved['body'], 'Booking Approved') !== false && strpos($approved['body'], 'Your stay is confirmed, Clara') !== false, 'approval badge, greeting and reply address');
-    bbe_email_check(strpos($approved['body'], '#e4f6e8') !== false && strpos($approved['body'], date_i18n('M j, Y', strtotime($start))) !== false, 'approval has green styling and actual dates');
+    bbe_email_check(strpos($approved['body'], '#ddf8e3') !== false && strpos($approved['body'], date_i18n('M j, Y', strtotime($start))) !== false, 'approval has green styling and actual dates');
+    bbe_email_check_icons($approved, array('house-white', 'check-green'));
     bbe_email_check(strpos($approved['body'], 'Paid in full') === false && strpos($approved['body'], 'Payment has been received') === false && strpos($approved['body'], '$9,999') === false && strpos($approved['body'], '$901.50') === false, 'approval does not assert payment or a historical price');
     bbe_email_check(strpos($approved['body'], '3:00 PM') === false && strpos($approved['body'], '11:00 AM') === false, 'approval does not invent check-in or check-out times');
     bbe_email_fixture('approved', $approved['body']);
@@ -244,6 +296,7 @@ try {
     $declined = end($bbe_captured_mail);
     bbe_email_check($declined['subject'] === 'Declined ' . $reference2 . ' | Sky & Blue Suite | Bluebird & Estate' && isset($declined['reply_to']['owner@example.test']), 'decline subject and reply address');
     bbe_email_check(strpos($declined['body'], 'Booking Declined') !== false && strpos($declined['body'], '#fceceb') !== false && strpos($declined['body'], 'Requested check-in') !== false, 'decline has red badge and requested dates');
+    bbe_email_check_icons($declined, array('house-white', 'x-red', 'calendar-blue', 'arrow-white'));
     bbe_email_check(bbe_email_link($declined['body'], 'Browse Available Suites') === get_post_type_archive_link(BBE_POST_TYPE), 'decline button goes to the real suite archive');
     bbe_email_check(strpos($declined['body'], '$0.00 charged') === false && strpos($declined['body'], 'No payment was collected') === false && strpos($declined['body'], '$9,999') === false, 'decline makes no unsupported payment or rate claim');
     bbe_email_fixture('declined', $declined['body']);
@@ -254,6 +307,7 @@ try {
     $cancelled = end($bbe_captured_mail);
     bbe_email_check($cancelled['subject'] === 'Cancelled ' . $reference . ' | Sky & Blue Suite | Bluebird & Estate' && strpos($cancelled['body'], 'Reservation Cancelled') !== false, 'cancelled subject and message remain distinct');
     bbe_email_check(isset($cancelled['reply_to']['owner@example.test']), 'cancelled email can be replied to');
+    bbe_email_check_icons($cancelled, array('house-white', 'x-red'));
     bbe_email_fixture('cancelled', $cancelled['body']);
     $before = count($bbe_captured_mail);
     bbe_email_check(empty(bbe_email_status($id, 'cancelled')['success']) && count($bbe_captured_mail) === $before, 'unchanged status does not send a duplicate');
@@ -297,7 +351,13 @@ try {
     bbe_email_check(strpos(end($bbe_captured_mail)['body'], 'Current estimate') === false, 'negative rate is not used');
     update_post_meta($post_id, BBE_CPT::META_RATE, '0');
     $plugin->notifications->send_guest_confirmation($booking, $property);
-    bbe_email_check(strpos(end($bbe_captured_mail)['body'], '$0.00') !== false && strpos(end($bbe_captured_mail)['body'], 'Current estimate') !== false, 'explicit zero rate is labelled as an estimate');
+    $zero_guest = end($bbe_captured_mail);
+    bbe_email_check(strpos($zero_guest['body'], '$0.00') === false && strpos($zero_guest['body'], 'The total will be confirmed directly') !== false, 'zero rate is not presented as a free stay');
+    $plugin->notifications->send_admin_notification($booking, $property);
+    bbe_email_check(strpos(end($bbe_captured_mail)['body'], '$0.00') === false && strpos(end($bbe_captured_mail)['body'], 'Estimated total') === false, 'zero rate is also unpriced for admin');
+    update_post_meta($post_id, BBE_CPT::META_RATE, '0.001');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    bbe_email_check(strpos(end($bbe_captured_mail)['body'], '$0.00') === false, 'rate rounding to zero is not presented as a free stay');
     update_post_meta($post_id, BBE_CPT::META_RATE, '250');
     $settings['currency_symbol'] = '€';
     $settings['brand_accent'] = '#762b96';
@@ -315,7 +375,7 @@ try {
     $evil_property->name = '<svg onload=alert(1)>';
     $plugin->notifications->send_admin_notification($evil_booking, $evil_property);
     $escaped = end($bbe_captured_mail)['body'];
-    bbe_email_check(strpos($escaped, '<script>') === false && strpos($escaped, '<img') === false && strpos($escaped, '<svg') === false && strpos($escaped, '&lt;svg') !== false, 'guest and suite markup is escaped');
+    bbe_email_check(strpos($escaped, '<script>') === false && strpos($escaped, '<img src=x') === false && strpos($escaped, '<svg') === false && strpos($escaped, '&lt;img') !== false && strpos($escaped, '&lt;svg') !== false, 'guest and suite markup is escaped');
     $long = clone $booking;
     $long->guest_name = str_repeat('W', 90);
     $long->guest_email = str_repeat('long', 12) . '@example.test';
@@ -338,10 +398,28 @@ try {
     $settings['admin_email'] = 'owner@example.test';
     update_option('bbe_settings', $settings);
 
+    foreach (array('fail', 'throw', 'throw-error') as $behavior) {
+        $phpmailer->embedding_behavior = $behavior;
+        bbe_email_check($plugin->notifications->send_guest_confirmation($booking, $property), 'email still sends if embedding ' . $behavior . ' occurs');
+        $fallback_mail = end($bbe_captured_mail);
+        bbe_email_check(strpos($fallback_mail['body'], 'public/images/email/house-white.png?ver=' . BBE_VERSION) !== false && strpos($fallback_mail['body'], 'src="cid:') === false && empty($fallback_mail['attachments']), 'embedding failure retains hosted image URLs without broken CIDs');
+    }
+    $phpmailer->embedding_behavior = 'fail-one';
+    bbe_email_check($plugin->notifications->send_guest_confirmation($booking, $property), 'a single unavailable icon does not prevent delivery');
+    $partial_mail = end($bbe_captured_mail);
+    bbe_email_check(strpos($partial_mail['body'], 'public/images/email/clock-blue.png?ver=' . BBE_VERSION) !== false && strpos($partial_mail['body'], 'src="cid:bbe-email-house-white@bluebird-booking"') !== false && count($partial_mail['attachments']) === 2, 'only the unavailable icon falls back to a hosted URL');
+    $phpmailer->embedding_behavior = 'normal';
+    $intercepted = null;
+    $short_circuit = function ($pre, $args) use (&$intercepted) { $intercepted = $args; return true; };
+    add_filter('pre_wp_mail', $short_circuit, 10, 2);
+    bbe_email_check($plugin->notifications->send_guest_confirmation($booking, $property), 'a mail integration may short-circuit wp_mail');
+    remove_filter('pre_wp_mail', $short_circuit, 10);
+    bbe_email_check(is_array($intercepted) && strpos($intercepted['message'], 'public/images/email/house-white.png?ver=' . BBE_VERSION) !== false && strpos($intercepted['message'], 'src="cid:') === false, 'mail integrations bypassing PHPMailer receive hosted image URLs');
+
     bbe_email_check(!has_action('phpmailer_init', array($plugin->notifications, 'config_sender')) && !has_filter('wp_mail_content_type', array($plugin->notifications, 'set_html_content_type')), 'mail hooks are removed after sending');
     wp_mail('other@example.test', 'Unrelated', 'Plain message');
     $unrelated = end($bbe_captured_mail);
-    bbe_email_check($unrelated['content_type'] === 'text/plain' && $unrelated['from'] !== 'noreply@example.test' && empty($unrelated['reply_to']), 'unrelated WordPress mail is not affected');
+    bbe_email_check($unrelated['content_type'] === 'text/plain' && $unrelated['from'] !== 'noreply@example.test' && empty($unrelated['reply_to']) && empty($unrelated['attachments']), 'unrelated WordPress mail is not affected');
     $phpmailer->raise_exception = true;
     try {
         $plugin->notifications->send_guest_confirmation($booking, $property);

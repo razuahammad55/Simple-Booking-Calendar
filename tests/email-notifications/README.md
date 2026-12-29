@@ -18,7 +18,9 @@ actual guest-submit and administrator-status Ajax methods and WordPress's
 `wp_mail`/PHPMailer setup. It checks recipient/sender/Reply-To headers,
 configured subjects and switches, booking data, approval/decline/cancellation,
 manual payment wording, changing and missing rates, escaping, links, access
-checks and scoped mail hooks. It writes captured HTML to
+checks and scoped mail hooks. It verifies each inline PNG's Content-ID and
+exact bytes in the MIME message, plus the hosted-URL fallback if embedding
+fails or a mail integration bypasses PHPMailer. It writes captured HTML to
 `.bbe-email-fixtures/` in the disposable WordPress root.
 
 With Playwright and Chromium installed, render those captured messages at
@@ -35,7 +37,19 @@ node tests/email-notifications/browser.cjs
 Optionally set `BBE_EMAIL_SCREENSHOTS_DIR` to a directory outside the
 repository to save desktop/mobile images. Environments needing unusual
 Chromium launch flags may provide `BBE_CHROMIUM_ARGS` as a JSON array. The
-browser checks layout, long unbroken input, visibility and links; Chromium is
-not a substitute for testing in actual Gmail, Outlook or other mail clients.
-SQLite/Playground coverage also does not validate production SMTP delivery or a
-native MySQL/MariaDB installation.
+browser checks the 800px desktop width, responsive layout, long unbroken input,
+links, and loading all bundled icons. As browsers cannot resolve email-only
+`cid:` URLs, the harness maps them to locally intercepted PNGs whose MIME bytes
+the PHP fixture has checked. It also blocks icons and strips head styles to
+check the fallback. Chromium is not a substitute for testing in actual Gmail,
+Outlook or other mail clients. SQLite/Playground coverage also
+does not validate production SMTP delivery or a native MySQL/MariaDB install.
+
+The PNGs are generated from the small original vectors in
+`generate-icons.cjs`; the plugin itself has no Node or sharp dependency. If the
+icons need to be regenerated, install `sharp` in a temporary tool directory and
+run:
+
+```sh
+NODE_PATH=/path/to/node_modules node tests/email-notifications/generate-icons.cjs
+```
