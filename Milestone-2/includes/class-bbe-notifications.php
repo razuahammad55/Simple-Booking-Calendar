@@ -37,6 +37,7 @@ class BBE_Notifications {
         if (!empty($settings['email_sender_address']) && is_email($settings['email_sender_address'])) {
             $phpmailer->From = $settings['email_sender_address'];
         }
+        $this->embed_icons($phpmailer);
     }
 
     /** Send one HTML email with scoped filters and, for guests, a useful reply address. */
@@ -87,6 +88,18 @@ class BBE_Notifications {
         $largest = max(1, $red, $green, $blue);
         $scale = min(0.75, 110 / $largest);
         $header = sprintf('#%02x%02x%02x', (int) round($red * $scale), (int) round($green * $scale), (int) round($blue * $scale));
+        // Match the original navy email mockups for the default brand while
+        // retaining a readable, darker header for custom brand colors.
+        if (strtolower($accent) === '#2c3b91') {
+            $header = '#102276';
+        }
+        $header_hex = ltrim($header, '#');
+        $tile_channels = array();
+        foreach (array(0, 2, 4) as $offset) {
+            $channel = hexdec(substr($header_hex, $offset, 2));
+            $tile_channels[] = (int) round($channel * 0.88 + 255 * 0.12);
+        }
+        $tile = sprintf('#%02x%02x%02x', $tile_channels[0], $tile_channels[1], $tile_channels[2]);
         $linear = function ($channel) {
             $channel /= 255;
             return $channel <= 0.04045 ? $channel / 12.92 : pow(($channel + 0.055) / 1.055, 2.4);
@@ -101,6 +114,7 @@ class BBE_Notifications {
             'name'   => !empty($settings['business_name']) ? $settings['business_name'] : get_bloginfo('name'),
             'accent' => $accent,
             'header' => $header,
+            'tile'   => $tile,
             'button' => $button,
             'url'    => $url,
             'host'   => $host ? $host : $url,
@@ -127,12 +141,14 @@ class BBE_Notifications {
             return null;
         }
         $raw = get_post_meta((int) $property->post_id, BBE_CPT::META_RATE, true);
-        if ($raw === '' || !is_numeric($raw) || !is_finite((float) $raw) || (float) $raw < 0) {
+        if ($raw === '' || !is_numeric($raw) || !is_finite((float) $raw) || (float) $raw <= 0) {
             return null;
         }
         $rate = round((float) $raw, 2);
-        $total = round($rate * $nights, 2);
-        if (!is_finite($rate) || !is_finite($total)) {
+        $total = round((float) $raw * $nights, 2);
+        // Match the booking form's positive-rate requirement and avoid
+        // presenting a missing/zero rate as a free reservation.
+        if ($rate <= 0 || !is_finite($rate) || !is_finite($total)) {
             return null;
         }
         $settings = (array) get_option('bbe_settings', array());
@@ -154,9 +170,9 @@ class BBE_Notifications {
         $first_name = is_array($name_parts) && !empty($name_parts[0]) ? $name_parts[0] : $name;
         $guests = max(1, (int) $booking->guest_count);
         $nights_label = $nights ? sprintf(_n('%d night', '%d nights', $nights, 'bluebird-booking'), $nights) : '';
-        $guests_label = sprintf(_n('%d guest', '%d guests', $guests, 'bluebird-booking'), $guests);
+        $guests_label = sprintf(_n('%d Guest', '%d Guests', $guests, 'bluebird-booking'), $guests);
         $minimum = $this->plugin->bookings->min_nights_for($property);
-        $minimum_label = sprintf(_n('%d-night minimum', '%d-night minimum', $minimum, 'bluebird-booking'), $minimum);
+        $minimum_label = sprintf(_n('%d-night min', '%d-night min', $minimum, 'bluebird-booking'), $minimum);
 
         return array(
             'booking'       => $booking,
@@ -186,17 +202,72 @@ class BBE_Notifications {
         return ob_get_clean();
     }
 
-    /** Small inline-styled badge with a readable, non-colour status label. */
+    /** Only these plugin-owned files may ever be inserted into a message. */
+    private function icon_names() {
+        return array('bell-white', 'house-white', 'clock-blue', 'check-green', 'x-red',
+            'person-blue', 'people-blue', 'mail-blue', 'phone-blue', 'note-blue',
+            'shield-blue', 'calendar-blue', 'arrow-white');
+    }
+
+    private function icon_url($name) {
+        return add_query_arg('ver', BBE_VERSION, BBE_PLUGIN_URL . 'public/images/email/' . $name . '.png');
+    }
+
+    /**
+     * Email clients commonly strip SVGs and data URLs. Use small 4x PNGs with
+     * a site-hosted URL initially, so mail integrations that bypass PHPMailer
+     * still have a fallback. The nearby text works even if images are blocked.
+     */
+    private function icon($name, $size = 14) {
+        if (!in_array($name, $this->icon_names(), true)) {
+            return '';
+        }
+        $size = max(10, min(24, (int) $size));
+        return '<img class="bbe-email-icon" data-icon="' . esc_attr($name) . '" src="' . esc_url($this->icon_url($name)) . '" width="' . $size . '" height="' . $size . '" alt="" role="presentation" style="display:inline-block;vertical-align:middle;width:' . $size . 'px;height:' . $size . 'px;border:0;outline:none;text-decoration:none;">';
+    }
+
+    /**
+     * Include only the icons used by this message as inline MIME parts. This
+     * lets supported clients display them without fetching a remote URL. If a
+     * file or PHPMailer embedding is unavailable, retain the hosted fallback.
+     */
+    private function embed_icons($phpmailer) {
+        if (!is_object($phpmailer) || !method_exists($phpmailer, 'addEmbeddedImage') || !isset($phpmailer->Body) || !is_string($phpmailer->Body)) {
+            return;
+        }
+        foreach ($this->icon_names() as $name) {
+            $src = 'src="' . esc_url($this->icon_url($name)) . '"';
+            if (strpos($phpmailer->Body, $src) === false) {
+                continue;
+            }
+            $path = BBE_PLUGIN_DIR . 'public/images/email/' . $name . '.png';
+            if (!is_readable($path)) {
+                continue;
+            }
+            $cid = 'bbe-email-' . $name . '@bluebird-booking';
+            try {
+                $embedded = $phpmailer->addEmbeddedImage($path, $cid, $name . '.png', 'base64', 'image/png', 'inline');
+            } catch (Throwable $error) {
+                $embedded = false;
+            }
+            if ($embedded) {
+                $phpmailer->Body = str_replace($src, 'src="cid:' . $cid . '"', $phpmailer->Body);
+            }
+        }
+    }
+
+    /** Compact mockup-style status badge; the text does not rely on its icon. */
     private function badge($label, $tone = 'pending') {
         $colors = array(
-            'pending'  => array('#f4f2f8', '#192d72', '#cccbd8', '&#9679;'),
-            'approved' => array('#e4f6e8', '#216b3f', '#b3d8bd', '&#10003;'),
-            'rejected' => array('#fceceb', '#ad3433', '#ebbbbb', '&#215;'),
+            'action'   => array('#f4f2f8', '#102276', '#cccbd8', ''),
+            'pending'  => array('#f4f2f8', '#102276', '#cccbd8', 'clock-blue'),
+            'approved' => array('#ddf8e3', '#216b3f', '#add9b8', 'check-green'),
+            'rejected' => array('#fceceb', '#ad3433', '#ebbbbb', 'x-red'),
         );
         $color = isset($colors[$tone]) ? $colors[$tone] : $colors['pending'];
-        return '<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td style="border:1px solid ' . esc_attr($color[2]) . ';border-radius:20px;background-color:' . esc_attr($color[0]) . ';padding:4px 11px;color:' . esc_attr($color[1]) . ';font-family:Arial,sans-serif;font-size:12px;line-height:16px;">'
-            . '<span aria-hidden="true" style="font-size:11px;margin-right:5px;">' . $color[3] . '</span> '
-            . esc_html($label) . '</td></tr></table>';
+        $marker = $color[3] ? $this->icon($color[3], 12) : '<span aria-hidden="true" style="font-size:11px;line-height:12px;">&#9679;</span>';
+        return '<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td style="border:1px solid ' . esc_attr($color[2]) . ';border-radius:20px;background-color:' . esc_attr($color[0]) . ';padding:3px 10px;color:' . esc_attr($color[1]) . ';font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;">'
+            . $marker . '&nbsp; ' . esc_html($label) . '</td></tr></table>';
     }
 
     private function wrap($content, $data, $header_title, $header_subtitle, $is_admin, $reply_to = '') {

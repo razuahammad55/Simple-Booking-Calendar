@@ -18,8 +18,8 @@ if ($state === 'approved') {
 }
 ?>
 <?php echo $this->badge($badge_label, $tone); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge escapes its label. ?>
-<h1 class="bbe-heading" style="font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:33px;color:#1d1e26;margin:14px 0 10px;font-weight:bold;"><?php echo esc_html($heading); ?></h1>
-<p style="margin:0 0 24px;font-size:15px;line-height:23px;color:#525360;">
+<h1 class="bbe-heading" style="font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:33px;color:#1d1e26;margin:12px 0 10px;font-weight:bold;"><?php echo esc_html($heading); ?></h1>
+<p style="margin:0 0 24px;font-size:15px;line-height:23px;color:#51525e;">
     <?php if ($state === 'approved' && $property) : ?>
         <?php printf(esc_html__('Your reservation at %s has been approved. We look forward to welcoming you.', 'bluebird-booking'), '<strong style="color:#1d1e26;">' . esc_html($suite_name) . '</strong>'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed strong tag and escaped suite name. ?>
     <?php elseif ($state === 'approved') : ?>
@@ -34,12 +34,14 @@ if ($state === 'approved') {
 </p>
 <?php echo $this->render_template('summary', $data); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- values are escaped in the template. ?>
 <?php if ($state === 'rejected') : ?>
-<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;margin-top:22px;border-collapse:separate;border:1px solid #d1d0d7;border-radius:14px;">
-    <tr><td style="padding:22px;">
-        <h2 style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#1d1e26;margin:0 0 7px;">&#9635; &nbsp;<?php esc_html_e('Still planning your trip?', 'bluebird-booking'); ?></h2>
+<table role="presentation" class="bbe-alternatives-card" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;margin-top:22px;border-collapse:separate;border:1px solid #cdccd3;border-radius:14px;">
+    <tr><td style="padding:23px 24px;">
+        <h2 style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#1d1e26;margin:0 0 7px;">
+            <?php echo $this->icon('calendar-blue', 16); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed icon helper. ?>&nbsp; <?php esc_html_e('Still planning your trip?', 'bluebird-booking'); ?>
+        </h2>
         <p style="margin:0 0 15px;color:#565866;font-size:12px;line-height:19px;"><?php esc_html_e('We would love to help you find other dates or another suite. Browse available suites or contact us to discuss alternatives.', 'bluebird-booking'); ?></p>
         <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%"><tr><td align="center" bgcolor="<?php echo esc_attr($brand['button']); ?>" style="background-color:<?php echo esc_attr($brand['button']); ?>;border-radius:9px;">
-            <a href="<?php echo esc_url($browse_url); ?>" style="display:block;padding:13px 12px;color:#ffffff;text-decoration:none;font-size:13px;line-height:18px;font-weight:bold;"><?php esc_html_e('Browse Available Suites', 'bluebird-booking'); ?> &nbsp;&#8594;</a>
+            <a href="<?php echo esc_url($browse_url); ?>" style="display:block;padding:13px 12px;color:#ffffff;text-decoration:none;font-size:13px;line-height:18px;font-weight:bold;"><?php esc_html_e('Browse Available Suites', 'bluebird-booking'); ?> &nbsp;<?php echo $this->icon('arrow-white', 14); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed icon helper. ?></a>
         </td></tr></table>
     </td></tr>
 </table>
