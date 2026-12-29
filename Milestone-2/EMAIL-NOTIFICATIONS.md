@@ -1,0 +1,33 @@
+# Booking emails
+
+When a guest submits a booking request, Bluebird Booking sends a new-request
+alert to the administrator and an acknowledgement to the guest, provided the
+respective notification switches are enabled. The request remains pending. The
+owner contacts the guest directly to arrange payment; the booking form does not
+collect payment. When the owner approves or declines the request in WordPress,
+the guest receives the corresponding update if status notifications are
+turned on. The existing cancellation email also uses that status switch.
+
+The administrator email includes the guest's contact details and notes. Its
+**Review in WordPress** button opens the bookings list filtered to that booking
+reference; the owner must sign in with permission to manage bookings. The
+**Email guest** button opens a message addressed to the guest. A declined
+request includes a link to the site's Suites archive.
+
+Configure the administrator address, sender name/address, business name,
+brand accent, date format, currency symbol and notification switches in the
+plugin settings. Guest emails set Reply-To to the configured administrator
+address, falling back to the WordPress administrator address when necessary.
+If neither is a valid address, the footer directs the guest to the website
+instead. Make sure the administrator address is a monitored inbox, even if the
+configured sender is a no-reply address. WordPress mail delivery still depends
+on the site's mail/SMTP configuration; the plugin cannot guarantee delivery.
+
+A booking does **not** save a price or a payment status. The new-request emails
+show an estimate calculated from the suite's current nightly rate and the
+number of nights, when a valid rate is available. The final price should be
+confirmed directly between the owner and guest. Approval, decline and
+cancellation emails do not show a potentially changed rate as the historical
+or agreed price, and they do not assert whether payment was received or
+refunded. The plugin does not store check-in/check-out times, so the emails do
+not invent them.
