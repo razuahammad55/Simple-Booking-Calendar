@@ -112,7 +112,7 @@ if (!defined('ABSPATH')) {
                 </label>
                 <label class="bbe-toggle">
                     <input type="checkbox" name="enable_status_notifications" value="1" <?php checked(!empty($settings['enable_status_notifications'])); ?>>
-                    <span><?php esc_html_e('Email guests when a booking is approved or declined', 'bluebird-booking'); ?></span>
+                    <span><?php esc_html_e('Email guests when a booking is approved, declined, or cancelled', 'bluebird-booking'); ?></span>
                 </label>
             </div>
         </div>
