@@ -77,6 +77,12 @@ async function measure(page) {
                 check(await page.getByText(badge, { exact: false }).count() > 0, `${name} ${width}: status text present`);
                 check(await page.getByText(expected, { exact: false }).count() > 0, `${name} ${width}: main content present`);
                 check(await page.locator('h1').isVisible(), `${name} ${width}: heading visible`);
+                const background = await page.evaluate(() => ({
+                    body: getComputedStyle(document.body).backgroundColor,
+                    outer: getComputedStyle(document.body.querySelector(':scope > table')).backgroundColor,
+                    fallback: document.body.querySelector(':scope > table').getAttribute('bgcolor'),
+                }));
+                check(background.body === 'rgb(207, 204, 217)' && background.outer === 'rgb(207, 204, 217)' && background.fallback.toLowerCase() === '#cfccd9', `${name} ${width}: requested outer background is applied: ${JSON.stringify(background)}`);
                 const icons = await page.locator('img.bbe-email-icon').evaluateAll(images => images.map(image => ({ name: image.dataset.icon, loaded: image.complete && image.naturalWidth === 96 })));
                 check(icons.length > 0 && icons.every(icon => icon.loaded), `${name} ${width}: all bundled icons load: ${JSON.stringify(icons)}`);
                 check(expectedIcons.every(expectedIcon => icons.some(icon => icon.name === expectedIcon)), `${name} ${width}: mockup icons are present`);
@@ -107,11 +113,42 @@ async function measure(page) {
                         ? dates[0].y < dates[1].y && dates[1].y < dates[2].y && dates.every(cell => cell.width > 200)
                         : Math.abs(dates[0].y - dates[2].y) < 2), `admin ${width}: date strip remains readable`);
                 }
+                if (name === 'approved') {
+                    const inTime = page.locator('.bbe-check-in-time');
+                    const outTime = page.locator('.bbe-check-out-time');
+                    check(await inTime.isVisible() && await inTime.innerText() === 'From 3:00 PM' && await outTime.isVisible() && await outTime.innerText() === 'By 11:00 AM', `approved ${width}: the two arrival/departure instructions are visible`);
+                    const positions = await page.locator('.bbe-status-card-date').evaluateAll(cells => cells.map(cell => ({
+                        date: cell.querySelector('strong').getBoundingClientRect().bottom,
+                        time: cell.querySelector('.bbe-check-in-time, .bbe-check-out-time').getBoundingClientRect().top,
+                    })));
+                    check(positions.length === 2 && positions.every(position => position.time >= position.date), `approved ${width}: instructions sit below their dates`);
+                    const timeLines = await page.locator('.bbe-check-in-time, .bbe-check-out-time').evaluateAll(elements => elements.map(element => {
+                        const range = document.createRange();
+                        range.selectNodeContents(element);
+                        return range.getClientRects().length;
+                    }));
+                    check(timeLines.length === 2 && timeLines.every(lines => lines === 1), `approved ${width}: default times remain on one line`);
+                }
+                if ((name === 'approved' || name === 'declined') && width === 375) {
+                    const statusLines = await page.locator('.bbe-status-strip-value').evaluate(element => {
+                        const range = document.createRange();
+                        range.selectNodeContents(element);
+                        return range.getClientRects().length;
+                    });
+                    check(statusLines <= (name === 'approved' ? 1 : 2), `${name} ${width}: status text does not break mid-word`);
+                    check(await page.locator('.bbe-footer-link').evaluate(element => {
+                        const range = document.createRange();
+                        range.selectNodeContents(element.querySelector('a'));
+                        return range.getClientRects().length === 1;
+                    }), `${name} ${width}: footer link remains on one line`);
+                }
                 if (name === 'declined') {
                     const link = page.getByRole('link', { name: /Browse Available Suites/ });
                     check(await link.isVisible() && /^https?:/.test(await link.getAttribute('href')), `decline ${width}: browse action is visible and linked`);
+                    check(await page.locator('.bbe-alternatives-card').isVisible() && await page.locator('.bbe-check-in-time, .bbe-check-out-time').count() === 0, `decline ${width}: alternate-suites panel is shown without confirmed arrival times`);
+                    check(await link.evaluate(element => getComputedStyle(element.parentElement).backgroundColor) === 'rgb(16, 34, 118)', `decline ${width}: browse action matches the navy mockup`);
                 }
-                if (screenshotDir && (width === 1200 || width === 375 || (width === 320 && name === 'admin')) && name !== 'long-admin') {
+                if (screenshotDir && (width === 1200 || width === 375 || (width === 320 && ['admin', 'approved', 'declined'].includes(name))) && name !== 'long-admin') {
                     await page.screenshot({ path: path.join(screenshotDir, `${name}-${width}.png`), fullPage: true });
                 }
             }
@@ -124,6 +161,7 @@ async function measure(page) {
                 .replace(/https:\/\/fixture\.invalid\/public\/images\/email\//g, 'https://fixture.invalid/blocked/');
             await page.setContent(blockedHtml, { waitUntil: 'load' });
             const fallback = await measure(page);
+            check(await page.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgb(207, 204, 217)' && getComputedStyle(document.body.querySelector(':scope > table')).backgroundColor === 'rgb(207, 204, 217)'), `${name}: the background survives when head styles are stripped`);
             check(await page.locator('img.bbe-email-icon').evaluateAll(images => images.length > 0 && images.every(image => image.complete && image.naturalWidth === 0)), `${name}: blocked-image fallback actually blocks the icons`);
             check(fallback.scroll <= 321 && fallback.shell.width <= 321, `${name}: inline-only fallback fits: ${JSON.stringify(fallback)}`);
             check(fallback.outliers.length === 0, `${name}: inline-only text stays inside the shell: ${JSON.stringify(fallback.outliers)}`);
@@ -133,6 +171,26 @@ async function measure(page) {
                 check(await action.isVisible() && /^https?:/.test(await action.getAttribute('href')), `${name}: action remains usable with icons blocked`);
             }
             blockImages = false;
+        }
+
+        // Render the actual settings form with the plugin's admin CSS (and
+        // WordPress's input sizing) to ensure the new controls fit and edit.
+        const settingsHtml = fs.readFileSync(path.join(dir, 'settings.html'), 'utf8');
+        const adminCss = fs.readFileSync(path.resolve(__dirname, '../../Milestone-2/admin/css/admin.css'), 'utf8');
+        for (const width of [1200, 375, 320]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.setContent(`<style>input,select,textarea,button { box-sizing: border-box; } ${adminCss}</style>${settingsHtml}`);
+            const checkIn = page.locator('input[name="check_in_time"]');
+            const checkOut = page.locator('input[name="check_out_time"]');
+            const number = page.locator('input[name="min_stay_nights"]');
+            const bounds = await Promise.all([checkIn.boundingBox(), checkOut.boundingBox(), number.boundingBox()]);
+            check(bounds.every(box => box && box.width >= 150 && box.height >= 36 && box.x >= 0 && box.x + box.width <= width + 1), `settings ${width}: arrival controls fit and remain usable`);
+            check(Math.abs(bounds[0].width - bounds[2].width) < 2 && Math.abs(bounds[1].width - bounds[2].width) < 2, `settings ${width}: time inputs match other booking rule fields`);
+            check(await checkIn.inputValue() === '15:00' && await checkOut.inputValue() === '11:00', `settings ${width}: default local times are visible`);
+            await checkIn.fill('16:30');
+            await checkOut.fill('10:15');
+            check(await checkIn.inputValue() === '16:30' && await checkOut.inputValue() === '10:15', `settings ${width}: both times are editable`);
+            if (width <= 375) check(bounds[1].y > bounds[0].y, `settings ${width}: time fields stack on small screens`);
         }
         console.log(`Email browser layout: ${checks} assertions passed.`);
     } finally {

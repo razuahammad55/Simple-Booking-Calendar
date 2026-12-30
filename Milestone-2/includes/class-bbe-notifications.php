@@ -73,6 +73,16 @@ class BBE_Notifications {
         return $timestamp === false ? (string) $date_str : date_i18n($format, $timestamp);
     }
 
+    /** Format a configured local wall time without applying a timezone offset. */
+    private function format_stay_time($value) {
+        if (!BBE_Settings::is_valid_time($value)) {
+            return '';
+        }
+        list($hour, $minute) = array_map('intval', explode(':', $value));
+        $timestamp = gmmktime($hour, $minute, 0, 1, 1, 2000);
+        return wp_date('g:i A', $timestamp, new DateTimeZone('UTC'));
+    }
+
     /** The saved accent remains configurable; use a darker shade behind white text. */
     private function brand() {
         $settings = (array) get_option('bbe_settings', array());
@@ -173,6 +183,7 @@ class BBE_Notifications {
         $guests_label = sprintf(_n('%d Guest', '%d Guests', $guests, 'bluebird-booking'), $guests);
         $minimum = $this->plugin->bookings->min_nights_for($property);
         $minimum_label = sprintf(_n('%d-night min', '%d-night min', $minimum, 'bluebird-booking'), $minimum);
+        $settings = $this->plugin->settings->get_all();
 
         return array(
             'booking'       => $booking,
@@ -182,6 +193,8 @@ class BBE_Notifications {
             'first_name'    => $first_name,
             'check_in'      => $this->format_date($booking->check_in),
             'check_out'     => $this->format_date($booking->check_out),
+            'check_in_time'  => $this->format_stay_time($settings['check_in_time']),
+            'check_out_time' => $this->format_stay_time($settings['check_out_time']),
             'nights'        => $nights,
             'nights_label'  => $nights_label,
             'guests_label'  => $guests_label,
@@ -265,8 +278,12 @@ class BBE_Notifications {
             'rejected' => array('#fceceb', '#ad3433', '#ebbbbb', 'x-red'),
         );
         $color = isset($colors[$tone]) ? $colors[$tone] : $colors['pending'];
-        $marker = $color[3] ? $this->icon($color[3], 12) : '<span aria-hidden="true" style="font-size:11px;line-height:12px;">&#9679;</span>';
-        return '<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td style="border:1px solid ' . esc_attr($color[2]) . ';border-radius:20px;background-color:' . esc_attr($color[0]) . ';padding:3px 10px;color:' . esc_attr($color[1]) . ';font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;">'
+        $is_status = in_array($tone, array('approved', 'rejected'), true);
+        $marker = $color[3] ? $this->icon($color[3], $is_status ? 14 : 12) : '<span aria-hidden="true" style="font-size:11px;line-height:12px;">&#9679;</span>';
+        $padding = $is_status ? '4px 12px' : '3px 10px';
+        $font_size = $is_status ? '14px' : '12px';
+        $line_height = $is_status ? '20px' : '16px';
+        return '<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td style="border:1px solid ' . esc_attr($color[2]) . ';border-radius:20px;background-color:' . esc_attr($color[0]) . ';padding:' . esc_attr($padding) . ';color:' . esc_attr($color[1]) . ';font-family:Arial,Helvetica,sans-serif;font-size:' . esc_attr($font_size) . ';line-height:' . esc_attr($line_height) . ';">'
             . $marker . '&nbsp; ' . esc_html($label) . '</td></tr></table>';
     }
 
@@ -347,6 +364,7 @@ class BBE_Notifications {
         $archive = get_post_type_archive_link(BBE_POST_TYPE);
         $data['browse_url'] = $archive ? $archive : home_url('/');
         $reply_to = $this->guest_reply_to();
+        $data['reply_to'] = $reply_to;
         $content = $this->render_template('guest-status', $data);
         $body = $this->wrap($content, $data, $brand['name'], $subtitle, false, $reply_to);
         return $this->send($booking->guest_email, $this->replace_vars($subject_template, $vars), $body, $reply_to);

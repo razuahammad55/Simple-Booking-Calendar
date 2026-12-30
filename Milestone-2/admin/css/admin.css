@@ -232,6 +232,7 @@
 .bbe-field input[type="search"],
 .bbe-field input[type="email"],
 .bbe-field input[type="date"],
+.bbe-field input[type="time"],
 .bbe-field input[type="number"],
 .bbe-field select,
 .bbe-select {

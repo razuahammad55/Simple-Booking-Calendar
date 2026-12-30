@@ -37,5 +37,13 @@ number of nights, when a positive rate is available. The final price should be
 confirmed directly between the owner and guest. Approval, decline and
 cancellation emails do not show a potentially changed rate as the historical
 or agreed price, and they do not assert whether payment was received or
-refunded. The plugin does not store check-in/check-out times, so the emails do
-not invent them.
+refunded. The decline email says only that the booking form itself did not
+collect payment; it does not rule out a separate manual payment.
+
+Approval emails show the check-in and check-out instructions from **Settings →
+Booking rules**. They default to **3:00 PM** and **11:00 AM**, respectively,
+including on existing installations. Verify these local property times before
+sending approvals. Change either time in settings, or leave it blank to omit
+that instruction. These are current site-wide settings, not per-booking or
+per-suite times, and are displayed as local wall-clock times without timezone
+conversion.

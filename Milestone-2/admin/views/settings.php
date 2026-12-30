@@ -38,7 +38,16 @@ if (!defined('ABSPATH')) {
                     <span><?php esc_html_e('Maximum nights', 'bluebird-booking'); ?></span>
                     <input type="number" min="1" name="max_stay_nights" value="<?php echo esc_attr($settings['max_stay_nights']); ?>">
                 </label>
+                <label class="bbe-field">
+                    <span><?php esc_html_e('Check-in from', 'bluebird-booking'); ?></span>
+                    <input type="time" name="check_in_time" value="<?php echo esc_attr($settings['check_in_time']); ?>">
+                </label>
+                <label class="bbe-field">
+                    <span><?php esc_html_e('Check-out by', 'bluebird-booking'); ?></span>
+                    <input type="time" name="check_out_time" value="<?php echo esc_attr($settings['check_out_time']); ?>">
+                </label>
             </div>
+            <p class="description"><?php esc_html_e('Local times shown in booking approval emails. Confirm these match your property rules, or leave a time blank to omit it.', 'bluebird-booking'); ?></p>
 
             <div class="bbe-toggles">
                 <label class="bbe-toggle">
