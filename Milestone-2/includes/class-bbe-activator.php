@@ -131,6 +131,8 @@ class BBE_Activator {
             'min_stay_nights'          => 1,
             'max_stay_nights'          => 30,
             'same_day_turnover'        => 1,
+            'check_in_time'            => '15:00',
+            'check_out_time'           => '11:00',
             'currency_symbol'          => '$',
             'auto_append_calendar'     => 1,
 

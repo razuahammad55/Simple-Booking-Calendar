@@ -46,6 +46,8 @@ class BBE_Settings {
             'min_stay_nights'          => 1,
             'max_stay_nights'          => 30,
             'same_day_turnover'        => 1,
+            'check_in_time'            => '15:00',
+            'check_out_time'           => '11:00',
             'currency_symbol'          => '$',
             'auto_append_calendar'     => 1,
             'date_format'              => 'F j, Y',
@@ -65,6 +67,11 @@ class BBE_Settings {
         );
     }
 
+    /** Whether a value is a valid 24-hour local wall time (HH:MM). */
+    public static function is_valid_time($value) {
+        return is_string($value) && (bool) preg_match('/\A(?:[01][0-9]|2[0-3]):[0-5][0-9]\z/', $value);
+    }
+
     /**
      * Sanitise and save.
      */
@@ -81,9 +88,9 @@ class BBE_Settings {
                 // Checkboxes are absent when unchecked.
                 if (in_array($key, $this->checkbox_keys(), true)) {
                     $sanitized[$key] = 0;
-                } elseif (in_array($key, $this->hidden_keys(), true)) {
-                    // Keep the configured advance window, which is not
-                    // exposed on the settings form.
+                } elseif (in_array($key, $this->hidden_keys(), true) || in_array($key, array('check_in_time', 'check_out_time'), true)) {
+                    // Preserve hidden options and existing arrival/departure
+                    // times when an older or partial settings form is saved.
                     $stored = isset($existing[$key]) ? $existing[$key] : $default_value;
                     $sanitized[$key] = $stored;
                 } else {
@@ -104,6 +111,18 @@ class BBE_Settings {
                     $sanitized[$key] = sanitize_text_field($value);
                     if ($sanitized[$key] === '') {
                         $sanitized[$key] = $default_value;
+                    }
+                    break;
+
+                case 'check_in_time':
+                case 'check_out_time':
+                    // Empty deliberately hides the instruction. Reject
+                    // malformed values instead of showing an incorrect time.
+                    if ($value === '' || self::is_valid_time($value)) {
+                        $sanitized[$key] = $value;
+                    } else {
+                        $previous = isset($existing[$key]) ? $existing[$key] : $default_value;
+                        $sanitized[$key] = $previous === '' || self::is_valid_time($previous) ? $previous : $default_value;
                     }
                     break;
 
