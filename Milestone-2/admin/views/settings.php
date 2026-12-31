@@ -47,7 +47,7 @@ if (!defined('ABSPATH')) {
                     <input type="time" name="check_out_time" value="<?php echo esc_attr($settings['check_out_time']); ?>">
                 </label>
             </div>
-            <p class="description"><?php esc_html_e('Local times shown in booking approval emails. Confirm these match your property rules, or leave a time blank to omit it.', 'bluebird-booking'); ?></p>
+            <p class="description"><?php esc_html_e('Local times shown in guest request and approval emails. Confirm these match your property rules, or leave a time blank to omit it.', 'bluebird-booking'); ?></p>
 
             <div class="bbe-toggles">
                 <label class="bbe-toggle">

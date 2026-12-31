@@ -6,9 +6,9 @@ if (!defined('ABSPATH')) {
 $summary_data = $data;
 $summary_data['state'] = 'pending';
 $steps = array(
-    array(__('Owner reaches out', 'bluebird-booking'), __('The owner will contact you by email or phone to discuss your request.', 'bluebird-booking')),
-    array(__('Arrange payment', 'bluebird-booking'), __('The owner will share payment instructions with you directly.', 'bluebird-booking')),
-    array(__('Dates secured', 'bluebird-booking'), __('The owner will approve or decline your request and email you the decision. Your stay is confirmed once it is approved.', 'bluebird-booking')),
+    array(__('Owner reaches out', 'bluebird-booking'), __('Within 24 hours, the owner will contact you by email or phone to confirm availability and will approve or decline the booking.', 'bluebird-booking')),
+    array(__('Pay via CashApp or Venmo', 'bluebird-booking'), __('Complete payment directly with the owner using the instructions they share within 24 hours to complete the booking.', 'bluebird-booking')),
+    array(__('Dates secured', 'bluebird-booking'), __('Once payment is received, the owner will confirm receipt of payment and your booking will be complete.', 'bluebird-booking')),
 );
 ?>
 <?php echo $this->badge(__('Pending Owner Approval', 'bluebird-booking')); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- badge escapes its label. ?>

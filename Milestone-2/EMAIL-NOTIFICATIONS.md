@@ -3,10 +3,17 @@
 When a guest submits a booking request, Bluebird Booking sends a new-request
 alert to the administrator and an acknowledgement to the guest, provided the
 respective notification switches are enabled. The request remains pending. The
-owner contacts the guest directly to arrange payment; the booking form does not
-collect payment. When the owner approves or declines the request in WordPress,
-the guest receives the corresponding update if status notifications are
-turned on. The existing cancellation email also uses that status switch.
+owner contacts the guest directly, collects payment manually, and then approves
+the booking in WordPress. The guest request describes the owner reaching out and
+the guest paying directly via CashApp or Venmo. The booking form does not collect
+payment; the plugin does not track or verify payment, enforce deadlines, or send a
+payment receipt.
+
+When the owner approves or declines the request in WordPress, the guest receives
+the corresponding update immediately if status notifications are turned on.
+Approval confirms the stay; collecting payment before approval is handled by the
+owner, not enforced by the plugin. The existing cancellation email also uses the
+status notification switch.
 
 The administrator email includes the guest's contact details and notes. Its
 **Review in WordPress** button opens the bookings list filtered to that booking
@@ -40,10 +47,10 @@ or agreed price, and they do not assert whether payment was received or
 refunded. The decline email says only that the booking form itself did not
 collect payment; it does not rule out a separate manual payment.
 
-Approval emails show the check-in and check-out instructions from **Settings →
-Booking rules**. They default to **3:00 PM** and **11:00 AM**, respectively,
-including on existing installations. Verify these local property times before
-sending approvals. Change either time in settings, or leave it blank to omit
-that instruction. These are current site-wide settings, not per-booking or
-per-suite times, and are displayed as local wall-clock times without timezone
+Guest request and approval emails show check-in and check-out instructions from
+**Settings → Booking rules**. They default to **3:00 PM** and **11:00 AM**,
+respectively, including on existing installations. Verify these local property
+times before sending emails. Change either time in settings, or leave it blank
+to omit that instruction. These are current site-wide settings, not per-booking
+or per-suite times, and are displayed as local wall-clock times without timezone
 conversion.

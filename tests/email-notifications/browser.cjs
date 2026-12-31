@@ -95,6 +95,21 @@ async function measure(page) {
                     const ref = await page.locator('.bbe-header-reference span').boundingBox();
                     check(ref && ref.height < 38, `${name} ${width}: booking reference stays on one readable line`);
                 }
+                if (['pending', 'approved', 'declined', 'cancelled'].includes(name)) {
+                    const footer = page.locator('.bbe-footer-label');
+                    check(await footer.isVisible() && await footer.innerText() === 'Questions? Reply directly to this email', `${name} ${width}: guest footer uses the requested wording`);
+                    const footerStyle = await footer.evaluate(element => ({ size: parseFloat(getComputedStyle(element).fontSize), weight: parseInt(getComputedStyle(element).fontWeight, 10) }));
+                    check(footerStyle.size >= 18 && footerStyle.weight >= 700, `${name} ${width}: guest footer is prominent`);
+                }
+                if (['pending', 'approved', 'declined'].includes(name)) {
+                    const type = await page.evaluate(() => ({
+                        heading: parseFloat(getComputedStyle(document.querySelector('h1')).fontSize),
+                        intro: parseFloat(getComputedStyle(document.querySelector('h1 + p')).fontSize),
+                        suite: parseFloat(getComputedStyle(document.querySelector('.bbe-stay-card-heading td')).fontSize),
+                        date: parseFloat(getComputedStyle(document.querySelector('.bbe-stay-card-date strong')).fontSize),
+                    }));
+                    check(type.heading === (width <= 520 ? 23 : 26) && type.intro === 15 && type.suite === 16 && type.date === 16, `${name} ${width}: typography matches the request email: ${JSON.stringify(type)}`);
+                }
                 if (name === 'pending') {
                     const totalLines = await page.locator('.bbe-summary-total').evaluate(element => {
                         const range = document.createRange();
@@ -102,8 +117,11 @@ async function measure(page) {
                         return range.getClientRects().length;
                     });
                     check(totalLines === 1, `pending ${width}: estimated price remains on one line`);
+                    const steps = await page.locator('.bbe-steps-card').innerText();
+                    check(steps.includes('Owner reaches out:') && steps.includes('Pay via CashApp or Venmo:') && steps.includes('Dates secured:') && (steps.match(/24 hours/g) || []).length === 2, `pending ${width}: all updated manual-payment steps are visible`);
                 }
                 if (name === 'admin') {
+                    check(await page.getByText('Special Requests/Questions:', { exact: true }).isVisible(), `admin ${width}: special requests use the new label`);
                     const review = await page.getByRole('link', { name: /Review in WordPress/ }).boundingBox();
                     const email = await page.getByRole('link', { name: /Email Clara/ }).boundingBox();
                     check(review && email, `admin ${width}: both actions visible`);
@@ -113,21 +131,21 @@ async function measure(page) {
                         ? dates[0].y < dates[1].y && dates[1].y < dates[2].y && dates.every(cell => cell.width > 200)
                         : Math.abs(dates[0].y - dates[2].y) < 2), `admin ${width}: date strip remains readable`);
                 }
-                if (name === 'approved') {
+                if (name === 'pending' || name === 'approved') {
                     const inTime = page.locator('.bbe-check-in-time');
                     const outTime = page.locator('.bbe-check-out-time');
-                    check(await inTime.isVisible() && await inTime.innerText() === 'From 3:00 PM' && await outTime.isVisible() && await outTime.innerText() === 'By 11:00 AM', `approved ${width}: the two arrival/departure instructions are visible`);
-                    const positions = await page.locator('.bbe-status-card-date').evaluateAll(cells => cells.map(cell => ({
+                    check(await inTime.isVisible() && await inTime.innerText() === 'From 3:00 PM' && await outTime.isVisible() && await outTime.innerText() === 'By 11:00 AM', `${name} ${width}: the two arrival/departure instructions are visible`);
+                    const positions = await page.locator('.bbe-stay-card-date').evaluateAll(cells => cells.map(cell => ({
                         date: cell.querySelector('strong').getBoundingClientRect().bottom,
                         time: cell.querySelector('.bbe-check-in-time, .bbe-check-out-time').getBoundingClientRect().top,
                     })));
-                    check(positions.length === 2 && positions.every(position => position.time >= position.date), `approved ${width}: instructions sit below their dates`);
+                    check(positions.length === 2 && positions.every(position => position.time >= position.date), `${name} ${width}: instructions sit below their dates`);
                     const timeLines = await page.locator('.bbe-check-in-time, .bbe-check-out-time').evaluateAll(elements => elements.map(element => {
                         const range = document.createRange();
                         range.selectNodeContents(element);
                         return range.getClientRects().length;
                     }));
-                    check(timeLines.length === 2 && timeLines.every(lines => lines === 1), `approved ${width}: default times remain on one line`);
+                    check(timeLines.length === 2 && timeLines.every(lines => lines === 1), `${name} ${width}: default times remain on one line`);
                 }
                 if ((name === 'approved' || name === 'declined') && width === 375) {
                     const statusLines = await page.locator('.bbe-status-strip-value').evaluate(element => {
@@ -148,7 +166,7 @@ async function measure(page) {
                     check(await page.locator('.bbe-alternatives-card').isVisible() && await page.locator('.bbe-check-in-time, .bbe-check-out-time').count() === 0, `decline ${width}: alternate-suites panel is shown without confirmed arrival times`);
                     check(await link.evaluate(element => getComputedStyle(element.parentElement).backgroundColor) === 'rgb(16, 34, 118)', `decline ${width}: browse action matches the navy mockup`);
                 }
-                if (screenshotDir && (width === 1200 || width === 375 || (width === 320 && ['admin', 'approved', 'declined'].includes(name))) && name !== 'long-admin') {
+                if (screenshotDir && (width === 1200 || width === 375 || (width === 320 && ['admin', 'pending', 'approved', 'declined'].includes(name))) && name !== 'long-admin') {
                     await page.screenshot({ path: path.join(screenshotDir, `${name}-${width}.png`), fullPage: true });
                 }
             }
