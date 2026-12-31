@@ -158,7 +158,7 @@ function bbe_email_check_footer($html, $name, $expected = 'Questions? Reply dire
     $footer = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-footer-label ")]')->item(0);
     bbe_email_check($footer && trim($footer->textContent) === $expected, $name . ' uses the expected guest footer');
     $style = $footer ? $footer->getAttribute('style') : '';
-    bbe_email_check(strpos($style, 'font-size:18px') !== false && strpos($style, 'font-weight:bold') !== false, $name . ' footer is prominently styled inline');
+    bbe_email_check(strpos($style, 'font-size:16px') !== false && strpos($style, 'font-weight:bold') !== false, $name . ' footer is slightly smaller but still emphasized inline');
 }
 function bbe_email_check_icons($mail, $expected) {
     $doc = new DOMDocument();
@@ -320,8 +320,7 @@ try {
     ));
     bbe_email_check(empty($denied['success']) && $plugin->db->get_booking($id)->status === 'pending' && count($bbe_captured_mail) === $before, 'unauthorized status change cannot trigger a guest email');
 
-    // A price can change after the request; approval must not present it as paid/agreed.
-    update_post_meta($post_id, BBE_CPT::META_RATE, '9999');
+    // The owner approves after collecting payment outside the plugin.
     $before = count($bbe_captured_mail);
     $approved_result = bbe_email_status($id, 'approved');
     bbe_email_check(!empty($approved_result['success']) && count($bbe_captured_mail) === $before + 1, 'admin Ajax approval sends one guest email');
@@ -332,13 +331,32 @@ try {
     bbe_email_check_background($approved['body'], 'approved');
     bbe_email_check_footer($approved['body'], 'approved');
     bbe_email_check_icons($approved, array('house-white', 'check-green'));
-    bbe_email_check(strpos($approved['body'], 'Paid in full') === false && strpos($approved['body'], 'Payment has been received') === false && strpos($approved['body'], '$9,999') === false && strpos($approved['body'], '$901.50') === false, 'approval does not assert payment or a historical price');
     $approved_xpath = bbe_email_xpath($approved['body']);
+    $approved_rate = $approved_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-approved-rate ")]');
+    $approved_badge = $approved_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-paid-badge ")]');
+    $approved_total = $approved_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-approved-total ")]');
+    bbe_email_check($approved_rate->length === 1 && trim($approved_rate->item(0)->textContent) === '$300.50 × 3 nights', 'approval shows the suite rate and booked nights');
+    bbe_email_check($approved_badge->length === 1 && trim($approved_badge->item(0)->textContent) === 'Paid in full', 'approval shows the paid-in-full badge');
+    bbe_email_check($approved_total->length === 1 && trim($approved_total->item(0)->textContent) === '$901.50', 'approval shows the calculated total');
+    bbe_email_check(strpos($approved_total->item(0)->parentNode->getAttribute('style'), 'color:#237748') !== false, 'approval total retains the green mockup styling');
+    $approved_strip = $approved_xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " bbe-status-strip-approved ")]')->item(0);
+    bbe_email_check($approved_strip && strpos($approved_strip->textContent, 'Confirmed') === false && strpos($approved_strip->textContent, 'Approved') === false, 'approval replaces the old strip without changing the heading');
     $in_time = $approved_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-check-in-time ")]');
     $out_time = $approved_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-check-out-time ")]');
     bbe_email_check($in_time->length === 1 && trim($in_time->item(0)->textContent) === 'From 3:00 PM' && strpos($in_time->item(0)->parentNode->textContent, date_i18n('M j, Y', strtotime($start))) !== false, 'check-in instruction appears below the check-in date');
     bbe_email_check($out_time->length === 1 && trim($out_time->item(0)->textContent) === 'By 11:00 AM' && strpos($out_time->item(0)->parentNode->textContent, date_i18n('M j, Y', strtotime($end))) !== false, 'check-out instruction appears below the check-out date');
-    bbe_email_fixture('approved', $approved['body']);
+
+    // Match the mockup exactly at $300/night, then verify a later rate change.
+    update_post_meta($post_id, BBE_CPT::META_RATE, '300');
+    $plugin->notifications->send_status_notification($id, 'approved');
+    $mockup_approved = end($bbe_captured_mail);
+    bbe_email_check(strpos($mockup_approved['body'], '$300 × 3 nights') !== false && strpos($mockup_approved['body'], 'Paid in full') !== false && strpos($mockup_approved['body'], '$900.00') !== false, 'approval matches the mockup example');
+    bbe_email_fixture('approved', $mockup_approved['body']);
+    update_post_meta($post_id, BBE_CPT::META_RATE, '9999');
+    $plugin->notifications->send_status_notification($id, 'approved');
+    $changed_rate = end($bbe_captured_mail);
+    bbe_email_check(strpos($changed_rate['body'], '$9,999 × 3 nights') !== false && strpos($changed_rate['body'], '$29,997.00') !== false && strpos($changed_rate['body'], '$901.50') === false, 'approval calculates from the current rate, not a stored historical price');
+    bbe_email_fixture('approved-large', $changed_rate['body']);
 
     // Editable site-wide times must be respected, validated and optional.
     $time_settings = $plugin->settings->get_all();
@@ -442,7 +460,7 @@ try {
     bbe_email_check_footer($declined['body'], 'declined');
     bbe_email_check_icons($declined, array('house-white', 'x-red', 'calendar-blue', 'arrow-white'));
     bbe_email_check(bbe_email_link($declined['body'], 'Browse Available Suites') === get_post_type_archive_link(BBE_POST_TYPE), 'decline button goes to the real suite archive');
-    bbe_email_check(strpos($declined['body'], '$0.00 charged') === false && strpos($declined['body'], 'No payment was collected through the booking form.') !== false && strpos($declined['body'], '$9,999') === false, 'decline describes only what the form did, without inventing a payment or rate');
+    bbe_email_check(strpos($declined['body'], '$0.00 charged') === false && strpos($declined['body'], 'Paid in full') === false && strpos($declined['body'], 'No payment was collected through the booking form.') !== false && strpos($declined['body'], '$9,999') === false, 'decline does not display the approval-only paid badge or a rate');
     bbe_email_check(strpos($declined['body'], 'class="bbe-check-in-time"') === false && strpos($declined['body'], 'class="bbe-check-out-time"') === false, 'declined requests do not show confirmed arrival instructions');
     bbe_email_fixture('declined', $declined['body']);
 
@@ -455,6 +473,7 @@ try {
     bbe_email_check_background($cancelled['body'], 'cancelled');
     bbe_email_check_footer($cancelled['body'], 'cancelled');
     bbe_email_check(strpos($cancelled['body'], 'class="bbe-check-in-time"') === false && strpos($cancelled['body'], 'class="bbe-check-out-time"') === false, 'cancelled reservations do not show arrival instructions');
+    bbe_email_check(strpos($cancelled['body'], 'Paid in full') === false && strpos($cancelled['body'], '$9,999') === false, 'cancellation does not display the approval-only paid badge or a rate');
     bbe_email_check_icons($cancelled, array('house-white', 'x-red'));
     bbe_email_fixture('cancelled', $cancelled['body']);
     $before = count($bbe_captured_mail);
@@ -494,6 +513,10 @@ try {
     $plugin->notifications->send_guest_confirmation($booking, $property);
     $missing_rate = end($bbe_captured_mail);
     bbe_email_check(strpos($missing_rate['body'], 'The total will be confirmed directly') !== false && strpos($missing_rate['body'], '$0.00') === false, 'missing rate is not presented as zero');
+    $plugin->notifications->send_status_notification($id, 'approved');
+    $unpriced_approval = end($bbe_captured_mail);
+    bbe_email_check(strpos($unpriced_approval['body'], 'Paid in full') !== false && strpos($unpriced_approval['body'], 'bbe-approved-rate') === false && strpos($unpriced_approval['body'], 'bbe-approved-total') === false && strpos($unpriced_approval['body'], '$0.00') === false, 'approval without a rate omits prices instead of inventing a zero total');
+    bbe_email_fixture('approved-unpriced', $unpriced_approval['body']);
     update_post_meta($post_id, BBE_CPT::META_RATE, '-12');
     $plugin->notifications->send_guest_confirmation($booking, $property);
     bbe_email_check(strpos(end($bbe_captured_mail)['body'], 'Current estimate') === false, 'negative rate is not used');
@@ -501,6 +524,8 @@ try {
     $plugin->notifications->send_guest_confirmation($booking, $property);
     $zero_guest = end($bbe_captured_mail);
     bbe_email_check(strpos($zero_guest['body'], '$0.00') === false && strpos($zero_guest['body'], 'The total will be confirmed directly') !== false, 'zero rate is not presented as a free stay');
+    $plugin->notifications->send_status_notification($id, 'approved');
+    bbe_email_check(strpos(end($bbe_captured_mail)['body'], 'bbe-approved-total') === false && strpos(end($bbe_captured_mail)['body'], '$0.00') === false, 'zero rate is also omitted from approval');
     $plugin->notifications->send_admin_notification($booking, $property);
     bbe_email_check(strpos(end($bbe_captured_mail)['body'], '$0.00') === false && strpos(end($bbe_captured_mail)['body'], 'Estimated total') === false, 'zero rate is also unpriced for admin');
     update_post_meta($post_id, BBE_CPT::META_RATE, '0.001');
@@ -513,6 +538,17 @@ try {
     $plugin->notifications->send_guest_confirmation($booking, $property);
     $custom = end($bbe_captured_mail);
     bbe_email_check(strpos($custom['body'], '€750.00') !== false && strpos($custom['body'], '#57206e') !== false, 'currency and custom brand accent affect email');
+    $plugin->notifications->send_status_notification($id, 'approved');
+    $custom_approval = end($bbe_captured_mail);
+    bbe_email_check(strpos($custom_approval['body'], '€250 × 3 nights') !== false && strpos($custom_approval['body'], '€750.00') !== false && strpos($custom_approval['body'], 'Paid in full') !== false, 'approval respects the configured currency and rate');
+    $plugin->properties->update($property_id, array('min_nights' => 1));
+    delete_transient('bbe_rate_' . md5('192.0.2.25'));
+    $one_night = bbe_email_submit($property_id, gmdate('Y-m-d', strtotime($today . ' +80 days')), gmdate('Y-m-d', strtotime($today . ' +81 days')));
+    bbe_email_check(!empty($one_night['success']), 'guest can request a one-night stay when permitted');
+    $one_night_id = (int) $one_night['data']['booking']['id'];
+    bbe_email_check(!empty(bbe_email_status($one_night_id, 'approved')['success']), 'owner can approve the one-night stay');
+    $one_night_approval = end($bbe_captured_mail);
+    bbe_email_check(strpos($one_night_approval['body'], '€250 × 1 night') !== false && strpos($one_night_approval['body'], '€250.00') !== false, 'approval calculates a different stay length and uses the singular night label');
     $plugin->notifications->send_guest_confirmation($booking, null);
     bbe_email_check(strpos(end($bbe_captured_mail)['body'], 'The total will be confirmed directly') !== false, 'missing suite has a safe, unpriced fallback');
 

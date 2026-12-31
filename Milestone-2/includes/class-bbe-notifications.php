@@ -143,8 +143,8 @@ class BBE_Notifications {
     }
 
     /**
-     * Booking rows have no saved price. Only new-request emails show a clearly
-     * labelled estimate based on the suite's current rate, never a paid total.
+     * Booking rows have no saved price. Calculate the displayed rate and total
+     * from the suite's current nightly rate at the time the email is sent.
      */
     private function estimate($property, $nights) {
         if (!$property || empty($property->post_id) || $nights < 1) {
@@ -355,8 +355,10 @@ class BBE_Notifications {
                 return false;
         }
         $data['state'] = $status;
-        // Do not show a current rate as the historical or agreed booking price.
-        $data['estimate'] = null;
+        // Approval uses the current suite rate; declined/cancelled emails omit it.
+        if ($status !== 'approved') {
+            $data['estimate'] = null;
+        }
         $archive = get_post_type_archive_link(BBE_POST_TYPE);
         $data['browse_url'] = $archive ? $archive : home_url('/');
         $reply_to = $this->guest_reply_to();

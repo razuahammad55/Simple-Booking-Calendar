@@ -6,8 +6,7 @@ respective notification switches are enabled. The request remains pending. The
 owner contacts the guest directly, collects payment manually, and then approves
 the booking in WordPress. The guest request describes the owner reaching out and
 the guest paying directly via CashApp or Venmo. The booking form does not collect
-payment; the plugin does not track or verify payment, enforce deadlines, or send a
-payment receipt.
+payment; the plugin does not track or verify payment or enforce deadlines.
 
 When the owner approves or declines the request in WordPress, the guest receives
 the corresponding update immediately if status notifications are turned on.
@@ -38,14 +37,16 @@ under the plugin's `public/images/email/` directory, which should remain
 publicly accessible. Some email apps can hide images; text and buttons remain
 usable with images turned off.
 
-A booking does **not** save a price or a payment status. The new-request emails
-show an estimate calculated from the suite's current nightly rate and the
-number of nights, when a positive rate is available. The final price should be
-confirmed directly between the owner and guest. Approval, decline and
-cancellation emails do not show a potentially changed rate as the historical
-or agreed price, and they do not assert whether payment was received or
-refunded. The decline email says only that the booking form itself did not
-collect payment; it does not rule out a separate manual payment.
+A booking does **not** save a price or a payment status. The request and approval
+emails calculate the rate and total from the suite's current nightly rate and
+currency when each email is sent. The approval email displays **Paid in full**
+because the owner is expected to collect payment before approving; the plugin
+does not verify payment. A rate or currency changed after the request can change
+the amount shown in the approval email, so check that the current rate matches
+the amount agreed with the guest. If no valid rate is available, the approval
+email omits the amount rather than showing zero. Decline and cancellation emails
+do not show an amount; the decline email says only that the booking form itself
+did not collect payment.
 
 Guest request and approval emails show check-in and check-out instructions from
 **Settings → Booking rules**. They default to **3:00 PM** and **11:00 AM**,

@@ -99,7 +99,7 @@ async function measure(page) {
                     const footer = page.locator('.bbe-footer-label');
                     check(await footer.isVisible() && await footer.innerText() === 'Questions? Reply directly to this email', `${name} ${width}: guest footer uses the requested wording`);
                     const footerStyle = await footer.evaluate(element => ({ size: parseFloat(getComputedStyle(element).fontSize), weight: parseInt(getComputedStyle(element).fontWeight, 10) }));
-                    check(footerStyle.size >= 18 && footerStyle.weight >= 700, `${name} ${width}: guest footer is prominent`);
+                    check(footerStyle.size === 16 && footerStyle.weight >= 700, `${name} ${width}: guest footer is slightly smaller but still emphasized`);
                 }
                 if (['pending', 'approved', 'declined'].includes(name)) {
                     const type = await page.evaluate(() => ({
@@ -131,6 +131,24 @@ async function measure(page) {
                         ? dates[0].y < dates[1].y && dates[1].y < dates[2].y && dates.every(cell => cell.width > 200)
                         : Math.abs(dates[0].y - dates[2].y) < 2), `admin ${width}: date strip remains readable`);
                 }
+                if (name === 'approved') {
+                    const rate = page.locator('.bbe-approved-rate');
+                    const paid = page.locator('.bbe-paid-badge');
+                    const total = page.locator('.bbe-approved-total');
+                    check(await rate.isVisible() && await rate.innerText() === '$300 × 3 nights', `approved ${width}: the nightly rate and booked nights are visible`);
+                    check(await paid.isVisible() && await paid.innerText() === 'Paid in full', `approved ${width}: the paid-in-full badge is visible`);
+                    check(await total.isVisible() && await total.innerText() === '$900.00', `approved ${width}: the calculated total is visible`);
+                    const amountLines = await total.evaluate(element => {
+                        const range = document.createRange();
+                        range.selectNodeContents(element);
+                        return range.getClientRects().length;
+                    });
+                    check(amountLines === 1, `approved ${width}: total remains on one line`);
+                    if (width === 1200) {
+                        const [rateBox, paidBox, totalBox] = await Promise.all([rate.boundingBox(), paid.boundingBox(), total.boundingBox()]);
+                        check(rateBox && paidBox && totalBox && Math.abs(rateBox.y - paidBox.y) < 6 && paidBox.x >= rateBox.x + rateBox.width && totalBox.x > paidBox.x + paidBox.width, 'approved desktop: rate, badge and total match the mockup row');
+                    }
+                }
                 if (name === 'pending' || name === 'approved') {
                     const inTime = page.locator('.bbe-check-in-time');
                     const outTime = page.locator('.bbe-check-out-time');
@@ -148,7 +166,7 @@ async function measure(page) {
                     check(timeLines.length === 2 && timeLines.every(lines => lines === 1), `${name} ${width}: default times remain on one line`);
                 }
                 if ((name === 'approved' || name === 'declined') && width === 375) {
-                    const statusLines = await page.locator('.bbe-status-strip-value').evaluate(element => {
+                    const statusLines = await page.locator(name === 'approved' ? '.bbe-approved-total' : '.bbe-status-strip-value').evaluate(element => {
                         const range = document.createRange();
                         range.selectNodeContents(element);
                         return range.getClientRects().length;
@@ -189,6 +207,38 @@ async function measure(page) {
                 check(await action.isVisible() && /^https?:/.test(await action.getAttribute('href')), `${name}: action remains usable with icons blocked`);
             }
             blockImages = false;
+        }
+
+        // If a suite's rate is unavailable, keep the paid badge but never
+        // fabricate a zero total or break the layout.
+        const unpriced = fs.readFileSync(path.join(dir, 'approved-unpriced.html'), 'utf8').replace(
+            /src="cid:bbe-email-([a-z-]+)@bluebird-booking"/g,
+            (_match, icon) => `src="https://fixture.invalid/public/images/email/${icon}.png"`
+        );
+        for (const width of [1200, 375, 320]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.setContent(unpriced, { waitUntil: 'load' });
+            check(await page.locator('.bbe-paid-badge').isVisible() && await page.locator('.bbe-approved-rate, .bbe-approved-total').count() === 0, `unpriced approval ${width}: paid badge stays visible without invented prices`);
+            const dims = await measure(page);
+            check(dims.scroll <= width + 1 && dims.outliers.length === 0, `unpriced approval ${width}: content fits: ${JSON.stringify(dims)}`);
+        }
+
+        const largePrice = fs.readFileSync(path.join(dir, 'approved-large.html'), 'utf8').replace(
+            /src="cid:bbe-email-([a-z-]+)@bluebird-booking"/g,
+            (_match, icon) => `src="https://fixture.invalid/public/images/email/${icon}.png"`
+        );
+        for (const width of [1200, 375, 320]) {
+            await page.setViewportSize({ width, height: 900 });
+            await page.setContent(largePrice, { waitUntil: 'load' });
+            const total = page.locator('.bbe-approved-total');
+            const lines = await total.evaluate(element => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return range.getClientRects().length;
+            });
+            check(await total.innerText() === '$29,997.00' && lines === 1, `large approval ${width}: amount stays on one line`);
+            const dims = await measure(page);
+            check(dims.scroll <= width + 1 && dims.outliers.length === 0, `large approval ${width}: content fits: ${JSON.stringify(dims)}`);
         }
 
         // Render the actual settings form with the plugin's admin CSS (and

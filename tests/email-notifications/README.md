@@ -18,11 +18,12 @@ actual guest-submit and administrator-status Ajax methods and WordPress's
 `wp_mail`/PHPMailer setup. It checks recipient/sender/Reply-To headers,
 configured subjects and switches, booking data, approval/decline/cancellation,
 default/custom/blank check-in and check-out times in request and approval emails,
-the requested manual-payment steps and guest footer, changing and missing rates,
-escaping, links, access checks and scoped mail hooks. It verifies each inline
-PNG's Content-ID and exact bytes in the MIME message, plus the hosted-URL
-fallback if embedding fails or a mail integration bypasses PHPMailer. It writes captured HTML to
-`.bbe-email-fixtures/` in the disposable WordPress root.
+the manual-payment steps and guest footer, approval price calculations and their
+missing-rate fallback, escaping, links, access checks and scoped mail hooks. It
+verifies each inline PNG's Content-ID and exact bytes in the MIME message, plus
+the hosted-URL fallback if embedding fails or a mail integration bypasses
+PHPMailer. It writes captured HTML to `.bbe-email-fixtures/` in the disposable
+WordPress root.
 
 With Playwright and Chromium installed, render those captured messages at
 1200, 375 and 320 pixels and test the inline-only fallback with head styles

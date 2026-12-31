@@ -1,5 +1,5 @@
 <?php
-/** Shared guest stay card. Status emails deliberately do not show current rates. */
+/** Shared guest stay card. Request and approval totals use the current suite rate. */
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -50,10 +50,14 @@ $show_times = in_array($state, array('pending', 'approved'), true);
                 <td style="font-size:12px;line-height:18px;color:#565866;"><?php esc_html_e('The total will be confirmed directly with the owner.', 'bluebird-booking'); ?></td>
             <?php elseif ($state === 'approved') : ?>
                 <td class="bbe-status-strip-label" width="65%" style="width:65%;font-size:12px;line-height:18px;color:#565866;">
-                    <?php if ($nights_label) : ?><?php echo esc_html($nights_label); ?>&nbsp; <?php endif; ?>
-                    <span style="display:inline-block;background-color:#cfeeda;border-radius:12px;padding:2px 9px;color:#216b3f;font-size:12px;line-height:16px;"><?php esc_html_e('Approved', 'bluebird-booking'); ?></span>
+                    <?php if ($estimate) : ?>
+                        <span class="bbe-approved-rate"><?php echo esc_html(sprintf(__('%1$s × %2$s', 'bluebird-booking'), $estimate['rate'], $nights_label)); ?></span>&nbsp;
+                    <?php elseif ($nights_label) : ?>
+                        <?php echo esc_html($nights_label); ?>&nbsp;
+                    <?php endif; ?>
+                    <span class="bbe-paid-badge" style="display:inline-block;background-color:#cfeeda;border-radius:12px;padding:2px 9px;color:#216b3f;font-size:12px;line-height:16px;"><?php esc_html_e('Paid in full', 'bluebird-booking'); ?></span>
                 </td>
-                <td class="bbe-status-strip-value" align="right" width="35%" style="width:35%;padding-left:10px;font-size:17px;line-height:23px;font-weight:bold;color:#237748;overflow-wrap:anywhere;"><?php esc_html_e('Confirmed', 'bluebird-booking'); ?></td>
+                <td class="bbe-status-strip-value" align="right" width="35%" style="width:35%;padding-left:10px;font-size:17px;line-height:23px;font-weight:bold;color:#237748;overflow-wrap:anywhere;"><?php if ($estimate) : ?><span class="bbe-approved-total"><?php echo esc_html($estimate['total']); ?></span><?php endif; ?></td>
             <?php elseif ($state === 'rejected') : ?>
                 <td class="bbe-status-strip-label" width="65%" style="width:65%;font-size:12px;line-height:18px;color:#565866;"><?php esc_html_e('No payment was collected through the booking form.', 'bluebird-booking'); ?></td>
                 <td class="bbe-status-strip-value" align="right" width="35%" style="width:35%;padding-left:10px;font-size:17px;line-height:23px;font-weight:bold;color:#1d1e26;overflow-wrap:anywhere;"><?php esc_html_e('Not confirmed', 'bluebird-booking'); ?></td>
