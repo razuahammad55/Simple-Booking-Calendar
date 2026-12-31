@@ -12,8 +12,8 @@ if ($is_admin) {
 }
 $footer_url = $is_admin ? admin_url('admin.php?page=bbe-bookings') : $brand['url'];
 $footer_link = $is_admin ? __('WP Admin', 'bluebird-booking') : $brand['host'];
-$footer_font = $is_admin ? '12px' : '18px';
-$footer_line = $is_admin ? '18px' : '26px';
+$footer_font = $is_admin ? '12px' : '16px';
+$footer_line = $is_admin ? '18px' : '23px';
 $footer_weight = $is_admin ? 'normal' : 'bold';
 $footer_color = $is_admin ? '#55535f' : '#292b37';
 ?>
