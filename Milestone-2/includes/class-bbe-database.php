@@ -26,9 +26,13 @@ class BBE_Database {
     public $properties_table;
 
     const BOOKING_UTC_SCHEMA_OPTION = 'bbe_booking_utc_schema_version';
+    const BOOKING_SUBMISSION_SCHEMA_OPTION = 'bbe_booking_submission_schema_version';
 
     /** @var bool|null Cached column check for the current request. */
     private $booking_utc_column = null;
+
+    /** @var array|null Cached optional submission columns. */
+    private $booking_submission_columns = null;
 
     public function __construct() {
         global $wpdb;
@@ -75,6 +79,53 @@ class BBE_Database {
         return get_option(self::BOOKING_UTC_SCHEMA_OPTION) === '1';
     }
 
+    /** Check optional submission columns without assuming an upgrade succeeded. */
+    private function submission_columns() {
+        if ($this->booking_submission_columns === null) {
+            global $wpdb;
+            $wpdb->get_results("SELECT * FROM {$this->bookings_table} LIMIT 0");
+            $names = !$wpdb->last_error ? (array) $wpdb->get_col_info('name') : array();
+            $this->booking_submission_columns = array(
+                'submission_ip' => in_array('submission_ip', $names, true),
+                'submission_device' => in_array('submission_device', $names, true),
+            );
+        }
+        return $this->booking_submission_columns;
+    }
+
+    /**
+     * Add nullable metadata columns without rewriting existing bookings.
+     * If a host refuses ALTER, keep accepting bookings and retry later.
+     */
+    public function maybe_upgrade_booking_submission() {
+        if (get_option(self::BOOKING_SUBMISSION_SCHEMA_OPTION) === '1') {
+            return true;
+        }
+        global $wpdb;
+        $definitions = array(
+            'submission_ip' => 'varchar(45) DEFAULT NULL',
+            'submission_device' => 'varchar(255) DEFAULT NULL',
+        );
+        $columns = $this->submission_columns();
+        foreach ($definitions as $column => $definition) {
+            if ($columns[$column]) {
+                continue;
+            }
+            // Names and definitions are fixed above, never taken from a request.
+            $previous = $wpdb->suppress_errors(true);
+            $wpdb->query("ALTER TABLE {$this->bookings_table} ADD COLUMN $column $definition");
+            $wpdb->suppress_errors($previous);
+            // A concurrent request may have added the same column first.
+            $this->booking_submission_columns = null;
+            $columns = $this->submission_columns();
+        }
+        if (!$columns['submission_ip'] || !$columns['submission_device']) {
+            return false;
+        }
+        update_option(self::BOOKING_SUBMISSION_SCHEMA_OPTION, '1', false);
+        return get_option(self::BOOKING_SUBMISSION_SCHEMA_OPTION) === '1';
+    }
+
     /**
      * Insert a booking.
      *
@@ -103,6 +154,20 @@ class BBE_Database {
             // while recording an unambiguous instant for new bookings.
             $row['created_at_utc'] = current_time('mysql', true);
             $formats[] = '%s';
+        }
+        $ip = isset($data['submission_ip']) ? BBE_Submission_Info::valid_ip($data['submission_ip']) : '';
+        $device = isset($data['submission_device']) && is_string($data['submission_device'])
+            ? BBE_Submission_Info::encode_device(json_decode($data['submission_device'], true)) : '';
+        if ($ip !== '' || $device !== '') {
+            $columns = $this->submission_columns();
+            if ($ip !== '' && $columns['submission_ip']) {
+                $row['submission_ip'] = $ip;
+                $formats[] = '%s';
+            }
+            if ($device !== '' && $columns['submission_device']) {
+                $row['submission_device'] = $device;
+                $formats[] = '%s';
+            }
         }
         $result = $wpdb->insert($this->bookings_table, $row, $formats);
 
@@ -134,30 +199,38 @@ class BBE_Database {
     /**
      * Update booking status.
      */
-    public function update_booking_status($booking_id, $status) {
+    public function update_booking_status($booking_id, $status, $expected_status = null) {
         global $wpdb;
 
         $valid = array('pending', 'approved', 'rejected', 'cancelled');
-        if (!in_array($status, $valid, true)) {
+        if (!in_array($status, $valid, true) || ($expected_status !== null && !in_array($expected_status, $valid, true))) {
             return false;
         }
-
-        return $wpdb->update(
-            $this->bookings_table,
-            array('status' => $status),
-            array('id' => intval($booking_id)),
-            array('%s'),
-            array('%d')
-        );
+        $where = array('id' => intval($booking_id));
+        $formats = array('%d');
+        if ($expected_status !== null) {
+            // The status may have changed since the administrator opened View.
+            $where['status'] = $expected_status;
+            $formats[] = '%s';
+        }
+        return $wpdb->update($this->bookings_table, array('status' => $status), $where, array('%s'), $formats);
     }
 
-    /**
-     * Delete a booking.
-     */
-    public function delete_booking($booking_id) {
+    /** Delete a booking, optionally only if its displayed status is current. */
+    public function delete_booking($booking_id, $expected_status = null) {
         global $wpdb;
 
-        return $wpdb->delete($this->bookings_table, array('id' => intval($booking_id)), array('%d'));
+        $where = array('id' => intval($booking_id));
+        $formats = array('%d');
+        if ($expected_status !== null) {
+            $valid = array('pending', 'approved', 'rejected', 'cancelled');
+            if (!in_array($expected_status, $valid, true)) {
+                return false;
+            }
+            $where['status'] = $expected_status;
+            $formats[] = '%s';
+        }
+        return $wpdb->delete($this->bookings_table, $where, $formats);
     }
 
     /**

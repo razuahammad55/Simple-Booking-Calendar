@@ -222,7 +222,7 @@ try {
         ob_start(); include BBE_PLUGIN_DIR . 'admin/views/partials/booking-details.php'; return ob_get_clean();
     };
     $details = $render_details->call($plugin->admin);
-    bbe_admin_check(strpos($details, 'March 9, 2024 8:30 pm') !== false, 'booking detail uses the same local date and WP time format');
+    bbe_admin_check(strpos($details, 'March 9, 2024 · 8:30 pm') !== false, 'booking detail uses the same local date and WP time format');
     $original = $wpdb->get_var($wpdb->prepare("SELECT created_at FROM {$plugin->db->bookings_table} WHERE id = %d", $booking_id));
     bbe_admin_check($original === $database_time, 'display conversion leaves stored booking timestamp unchanged');
 

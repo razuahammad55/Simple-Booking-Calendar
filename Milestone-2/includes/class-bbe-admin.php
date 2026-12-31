@@ -24,6 +24,7 @@ class BBE_Admin {
         add_action('admin_enqueue_scripts', array($this, 'enqueue_menu_styles'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_assets'));
         add_action('admin_notices', array($this, 'booking_timezone_notice'));
+        add_action('admin_notices', array($this, 'booking_submission_notice'));
     }
 
     /** Report an incomplete additive upgrade without interrupting bookings. */
@@ -31,6 +32,15 @@ class BBE_Admin {
         if (current_user_can('manage_options') && get_option(BBE_Database::BOOKING_UTC_SCHEMA_OPTION) !== '1') {
             echo '<div class="notice notice-warning"><p>'
                 . esc_html__('Bluebird could not enable UTC timestamps for new bookings yet. Existing data is unchanged. Check database permissions and reload to retry.', 'bluebird-booking')
+                . '</p></div>';
+        }
+    }
+
+    /** Report an incomplete optional metadata upgrade without blocking bookings. */
+    public function booking_submission_notice() {
+        if (current_user_can('manage_options') && get_option(BBE_Database::BOOKING_SUBMISSION_SCHEMA_OPTION) !== '1') {
+            echo '<div class="notice notice-warning"><p>'
+                . esc_html__('Bluebird could not enable booking submission details yet. Bookings still work, but IP and device information may be unavailable. Check database permissions and reload to retry.', 'bluebird-booking')
                 . '</p></div>';
         }
     }
@@ -222,6 +232,12 @@ class BBE_Admin {
                 'syncComplete'    => __('Finished: %1$d synchronized, %2$d failed.', 'bluebird-booking'),
                 'noFeeds'         => __('No active calendars are connected.', 'bluebird-booking'),
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
+                'bookingDetails'  => __('Booking details', 'bluebird-booking'),
+                'loadingBooking'  => __('Loading booking details…', 'bluebird-booking'),
+                'bookingLoaded'   => __('Booking details loaded.', 'bluebird-booking'),
+                'updatingBooking' => __('Updating booking…', 'bluebird-booking'),
+                'bookingLoadError' => __('Could not load booking details. Please try again.', 'bluebird-booking'),
+                'retry'           => __('Try again', 'bluebird-booking'),
                 'addImages'       => __('Add Images', 'bluebird-booking'),
                 'useImages'       => __('Use these images', 'bluebird-booking'),
                 'removeImage'     => __('Remove image', 'bluebird-booking'),
@@ -443,6 +459,18 @@ class BBE_Admin {
         }
     }
 
+    /** Optional optimistic guard for actions taken from a booking detail view. */
+    private function ajax_expected_booking_status() {
+        if (!isset($_POST['expected_status'])) {
+            return null; // Preserve existing callers that do not send it.
+        }
+        $status = is_string($_POST['expected_status']) ? sanitize_key(wp_unslash($_POST['expected_status'])) : '';
+        if (!in_array($status, array('pending', 'approved', 'rejected', 'cancelled'), true)) {
+            wp_send_json_error(array('message' => __('Invalid booking status.', 'bluebird-booking')));
+        }
+        return $status;
+    }
+
     /**
      * AJAX: admin month grid.
      */
@@ -559,7 +587,7 @@ class BBE_Admin {
             wp_send_json_error(array('message' => __('Invalid request.', 'bluebird-booking')));
         }
 
-        $result = $this->plugin->bookings->update_status($booking_id, $status);
+        $result = $this->plugin->bookings->update_status($booking_id, $status, $this->ajax_expected_booking_status());
 
         if (!empty($result['success'])) {
             wp_send_json_success($result);
@@ -580,7 +608,13 @@ class BBE_Admin {
             wp_send_json_error(array('message' => __('Invalid booking.', 'bluebird-booking')));
         }
 
-        $this->plugin->db->delete_booking($booking_id);
+        $deleted = $this->plugin->db->delete_booking($booking_id, $this->ajax_expected_booking_status());
+        if ($deleted !== 1) {
+            $message = $deleted === false
+                ? __('Could not delete this booking. Please try again.', 'bluebird-booking')
+                : __('This booking changed or no longer exists. Reload its details and try again.', 'bluebird-booking');
+            wp_send_json_error(array('message' => $message));
+        }
 
         wp_send_json_success(array('message' => __('Booking deleted.', 'bluebird-booking')));
     }

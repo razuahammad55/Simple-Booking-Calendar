@@ -271,6 +271,7 @@ plugin sees the shortcode and stops appending, so it never renders twice.
 wp_bbe_properties     id, post_id, name, slug, token, max_guests, min_nights, enabled
 wp_bbe_bookings       id, property_id, booking_reference, guest_*, check_in, check_out,
                       status, source, occasion, ...
+                      (Milestone 2 also has submission_ip and submission_device)
 wp_bbe_blocked_dates  id, property_id, start_date, end_date, reason,
                       source ('manual' | 'ical:<feed>'), external_uid, external_sequence
 ```
@@ -281,6 +282,31 @@ another.
 
 **Overlap rule:** ranges are half-open, `A < D AND C < B`. That is what allows
 back-to-back stays (one guest checks out the morning the next checks in).
+
+### Booking details and submission privacy (Milestone 2)
+
+On the Bookings page, **View** opens the booking details and its status, email
+and delete actions. The displayed price is calculated from the suite's
+**current** nightly rate; the plugin does not save an agreed historical price.
+
+For new website booking-form submissions, the plugin records the network peer's
+validated IP address (`REMOTE_ADDR`) and a coarse browser, device type and
+operating-system summary inferred from the browser's user-agent string. The raw
+user agent is not stored. This information is approximate and can be spoofed;
+old and manually entered bookings show it as unavailable. It is restricted to
+administrators and is not included in the guest submission response or calendar
+exports.
+
+Behind a reverse proxy, the peer address may be the proxy rather than the guest.
+The `bbe_booking_submission_ip` filter lets a site's trusted-proxy integration
+provide a verified client address; the returned value is validated. The plugin
+does **not** trust arbitrary forwarded-IP headers or use an external lookup.
+Configure this filter only when the proxy is known and trusted.
+
+IP and device details remain with the booking until it is deleted; uninstalling
+the plugin removes its booking table. There is no separate automatic retention
+schedule. Site owners should account for this collection and retention in their
+privacy disclosures and applicable policies.
 
 ---
 

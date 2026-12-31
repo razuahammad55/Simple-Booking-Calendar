@@ -121,14 +121,18 @@ function bbe_email_submit($suite_id, $start, $end, $name = 'Clara Vance') {
         'bbe_hp' => '',
     ));
 }
-function bbe_email_status($booking_id, $status) {
+function bbe_email_status($booking_id, $status, $expected_status = null) {
     global $plugin;
     wp_set_current_user(1);
-    return bbe_email_ajax($plugin->admin, 'ajax_update_booking_status', array(
+    $post = array(
         'nonce' => wp_create_nonce('bbe_admin_nonce'),
         'booking_id' => $booking_id,
         'status' => $status,
-    ));
+    );
+    if ($expected_status !== null) {
+        $post['expected_status'] = $expected_status;
+    }
+    return bbe_email_ajax($plugin->admin, 'ajax_update_booking_status', $post);
 }
 function bbe_email_link($html, $label) {
     $doc = new DOMDocument();
@@ -204,6 +208,9 @@ function bbe_email_fixture($name, $html) {
 }
 
 try {
+    // Make the fallback address explicit instead of depending on the site's
+    // installation-time administrator email.
+    update_option('admin_email', 'admin@example.test');
     $settings = (array) get_option('bbe_settings', array());
     $settings['admin_email'] = 'owner@example.test';
     $settings['business_name'] = 'Bluebird & Estate';
@@ -308,7 +315,7 @@ try {
     ob_start();
     $plugin->admin->render_bookings_page();
     $review_page = ob_get_clean();
-    bbe_email_check(strpos($review_page, 'data-id="' . $id . '"') !== false && strpos($review_page, $reference) !== false && strpos($review_page, 'bbe-btn-approve') !== false, 'review link renders the booking and its admin actions');
+    bbe_email_check(strpos($review_page, 'data-id="' . $id . '"') !== false && strpos($review_page, $reference) !== false && strpos($review_page, 'bbe-btn-view') !== false && strpos($review_page, 'bbe-btn-approve') === false, 'review link renders the booking and its View action');
     bbe_email_check(strpos(bbe_email_link($admin['body'], 'Email Clara'), 'mailto:clara@example.test?subject=') === 0, 'personalized email button opens the guest address');
     bbe_email_fixture('admin', $admin['body']);
     bbe_email_fixture('pending', $pending['body']);
@@ -322,8 +329,10 @@ try {
 
     // The owner approves after collecting payment outside the plugin.
     $before = count($bbe_captured_mail);
-    $approved_result = bbe_email_status($id, 'approved');
-    bbe_email_check(!empty($approved_result['success']) && count($bbe_captured_mail) === $before + 1, 'admin Ajax approval sends one guest email');
+    $stale_status = bbe_email_status($id, 'approved', 'rejected');
+    bbe_email_check(empty($stale_status['success']) && $plugin->db->get_booking($id)->status === 'pending' && count($bbe_captured_mail) === $before, 'a stale modal cannot change status or send email');
+    $approved_result = bbe_email_status($id, 'approved', 'pending');
+    bbe_email_check(!empty($approved_result['success']) && count($bbe_captured_mail) === $before + 1, 'modal Ajax approval sends one guest email');
     $approved = end($bbe_captured_mail);
     bbe_email_check($approved['to'][0][0] === 'clara@example.test' && $approved['subject'] === 'Approved ' . $reference . ' | Sky & Blue Suite | Bluebird & Estate', 'approval recipient and subject');
     bbe_email_check(isset($approved['reply_to']['owner@example.test']) && strpos($approved['body'], 'Booking Approved') !== false && strpos($approved['body'], 'Your stay is confirmed, Clara') !== false, 'approval badge, greeting and reply address');
@@ -451,7 +460,7 @@ try {
     $id2 = (int) $response2['data']['booking']['id'];
     $reference2 = $response2['data']['booking']['booking_reference'];
     $before = count($bbe_captured_mail);
-    $declined_result = bbe_email_status($id2, 'rejected');
+    $declined_result = bbe_email_status($id2, 'rejected', 'pending');
     bbe_email_check(!empty($declined_result['success']) && count($bbe_captured_mail) === $before + 1, 'admin Ajax decline sends one guest email');
     $declined = end($bbe_captured_mail);
     bbe_email_check($declined['subject'] === 'Declined ' . $reference2 . ' | Sky & Blue Suite | Bluebird & Estate' && isset($declined['reply_to']['owner@example.test']), 'decline subject and reply address');
@@ -465,7 +474,7 @@ try {
     bbe_email_fixture('declined', $declined['body']);
 
     $before = count($bbe_captured_mail);
-    $cancelled_result = bbe_email_status($id, 'cancelled');
+    $cancelled_result = bbe_email_status($id, 'cancelled', 'approved');
     bbe_email_check(!empty($cancelled_result['success']) && count($bbe_captured_mail) === $before + 1, 'cancellation notification is preserved');
     $cancelled = end($bbe_captured_mail);
     bbe_email_check($cancelled['subject'] === 'Cancelled ' . $reference . ' | Sky & Blue Suite | Bluebird & Estate' && strpos($cancelled['body'], 'Reservation Cancelled') !== false, 'cancelled subject and message remain distinct');

@@ -62,11 +62,11 @@ async function rowIds(page) {
     return page.locator('.bbe-booking-row').evaluateAll(rows => rows.map(row => Number(row.dataset.id)));
 }
 async function go(page, url) {
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.goto(url, { waitUntil: 'load' });
 }
 async function navigate(page, selector) {
     await Promise.all([
-        page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.waitForNavigation({ waitUntil: 'load' }),
         page.locator(selector).click(),
     ]);
 }
@@ -74,7 +74,7 @@ async function confirmAction(page, selector, action) {
     page.once('dialog', dialog => dialog.accept());
     const start = ajaxReplies.length;
     await Promise.all([
-        page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 30000 }),
+        page.waitForNavigation({ waitUntil: 'load', timeout: 30000 }),
         page.locator(selector).click(),
     ]);
     const reply = ajaxReplies.slice(start).find(entry => entry.action === action);
@@ -129,6 +129,10 @@ async function confirmAction(page, selector, action) {
     await go(page, bookingsUrl());
     check(await page.locator('h1').first().innerText() === 'Bookings', 'real bookings admin screen loads');
     check(await page.locator('.bbe-booking-row').count() === 25, 'first page displays 25 bookings');
+    check(await page.locator('.bbe-booking-row').evaluateAll(rows => rows.every(row => {
+        const buttons = row.querySelectorAll('.bbe-actions-cell button');
+        return buttons.length === 1 && buttons[0].classList.contains('bbe-btn-view') && buttons[0].textContent.trim() === 'View';
+    })), 'each Actions cell contains only View');
     check((await page.locator('.bbe-pagination-count').innerText()).trim() === 'Showing 1–25 of 55 bookings', 'first page displays the correct range');
     check((await page.locator('.bbe-pill-warn').innerText()).trim() === '55 awaiting review', 'pending badge counts the entire filtered result');
     check(await page.locator('nav.bbe-pagination').getAttribute('aria-label') === 'Booking pages', 'page links have an accessible navigation label');
@@ -189,7 +193,7 @@ async function confirmAction(page, selector, action) {
 
     await page.locator('select[name="status"]').selectOption('approved');
     await Promise.all([
-        page.waitForNavigation({ waitUntil: 'domcontentloaded' }),
+        page.waitForNavigation({ waitUntil: 'load' }),
         page.locator('.bbe-bookings-filters button[type="submit"]').click(),
     ]);
     check(!new URL(page.url()).searchParams.has('paged') && await page.locator('.bbe-booking-row').count() === 5, 'changing a filter resets to the first page');
@@ -202,8 +206,8 @@ async function confirmAction(page, selector, action) {
     await page.locator('.bbe-booking-row .bbe-btn-view').click();
     await page.locator('#bbe-modal .bbe-details-table').waitFor({ timeout: 30000 });
     check(await page.locator('#bbe-modal .bbe-details-table').isVisible(), 'booking details remain available on the last page');
-    await page.locator('#bbe-modal .bbe-modal-x').click();
-    const deleteResponse = await confirmAction(page, '.bbe-booking-row .bbe-btn-delete', 'bbe_delete_booking');
+    await page.locator('#bbe-modal .bbe-details-more summary').click();
+    const deleteResponse = await confirmAction(page, '#bbe-modal .bbe-btn-delete', 'bbe_delete_booking');
     check(deleteResponse && deleteResponse.success === true, 'real booking delete action succeeds');
     check(await page.locator('.bbe-booking-row').count() === 25 && (await page.locator('nav.bbe-pagination .current').innerText()).trim() === '1', 'deleting the last page falls back to the populated first page');
     check((await page.locator('.bbe-pagination-count').innerText()).trim() === 'Showing 1–25 of 25 bookings' && await page.locator('nav.bbe-pagination a.next').count() === 0, 'after deletion the single-page summary and controls are accurate');
@@ -211,7 +215,9 @@ async function confirmAction(page, selector, action) {
 
     await go(page, bookingsUrl({ s: state.marker + ' Status', paged: '2' }));
     check(await page.locator('.bbe-booking-row').count() === 1, 'status-change test starts with one booking on the last page');
-    const statusResponse = await confirmAction(page, '.bbe-booking-row .bbe-btn-reject', 'bbe_update_booking_status');
+    await page.locator('.bbe-booking-row .bbe-btn-view').click();
+    await page.locator('#bbe-modal .bbe-btn-reject').waitFor({ timeout: 30000 });
+    const statusResponse = await confirmAction(page, '#bbe-modal .bbe-btn-reject', 'bbe_update_booking_status');
     check(statusResponse && statusResponse.success === true, 'real booking status action succeeds');
     check(await page.locator('.bbe-booking-row').count() === 25 && (await page.locator('nav.bbe-pagination .current').innerText()).trim() === '1', 'status change falls back to the populated first page');
     check((await page.locator('.bbe-pagination-count').innerText()).trim() === 'Showing 1–25 of 25 bookings' && await page.locator('nav.bbe-pagination a.next').count() === 0, 'status change updates page summary and navigation');

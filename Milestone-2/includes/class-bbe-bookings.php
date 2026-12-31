@@ -173,6 +173,8 @@ class BBE_Bookings {
             'guest_notes' => isset($data['guest_notes']) ? $data['guest_notes'] : '',
             'occasion'    => isset($data['occasion']) ? $data['occasion'] : '',
             'source'      => !empty($data['source']) ? $data['source'] : 'website',
+            'submission_ip' => isset($data['submission_ip']) ? $data['submission_ip'] : '',
+            'submission_device' => isset($data['submission_device']) ? $data['submission_device'] : '',
         ));
 
         if (!$booking_id) {
@@ -320,7 +322,7 @@ class BBE_Bookings {
     /**
      * Update a booking's status and fire notifications.
      */
-    public function update_status($booking_id, $new_status) {
+    public function update_status($booking_id, $new_status, $expected_status = null) {
         $booking = $this->plugin->db->get_booking($booking_id);
 
         if (!$booking) {
@@ -332,14 +334,20 @@ class BBE_Bookings {
             return array('success' => false, 'message' => __('Invalid status.', 'bluebird-booking'));
         }
 
+        if ($expected_status !== null && $booking->status !== $expected_status) {
+            return array('success' => false, 'message' => __('This booking changed. Reload its details and try again.', 'bluebird-booking'));
+        }
         if ($booking->status === $new_status) {
             return array('success' => false, 'message' => __('This booking already has that status.', 'bluebird-booking'));
         }
 
-        $result = $this->plugin->db->update_booking_status($booking_id, $new_status);
+        $result = $this->plugin->db->update_booking_status($booking_id, $new_status, $expected_status);
 
         if ($result === false) {
             return array('success' => false, 'message' => __('Failed to update booking status.', 'bluebird-booking'));
+        }
+        if ($result !== 1) {
+            return array('success' => false, 'message' => __('This booking changed. Reload its details and try again.', 'bluebird-booking'));
         }
 
         $settings = get_option('bbe_settings', array());
