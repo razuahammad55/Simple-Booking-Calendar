@@ -273,8 +273,8 @@ class BBE_Admin {
             'date_from'   => isset($_GET['date_from']) ? sanitize_text_field(wp_unslash($_GET['date_from'])) : '',
             'date_to'     => isset($_GET['date_to']) ? sanitize_text_field(wp_unslash($_GET['date_to'])) : '',
             'property_id' => $this->current_property_id(),
-            'per_page'    => 20,
-            'paged'       => isset($_GET['paged']) ? max(1, intval($_GET['paged'])) : 1,
+            'per_page'    => 25,
+            'paged'       => isset($_GET['paged']) && is_scalar($_GET['paged']) ? max(1, intval($_GET['paged'])) : 1,
             'orderby'     => isset($_GET['orderby']) ? sanitize_text_field(wp_unslash($_GET['orderby'])) : 'created_at',
             'order'       => isset($_GET['order']) ? sanitize_text_field(wp_unslash($_GET['order'])) : 'DESC',
         );

@@ -162,6 +162,9 @@ class BBE_Database {
 
     /**
      * Paginated bookings with filters.
+     *
+     * @return array Bookings, filtered total and pending count, page count,
+     *               and the effective page after clamping to the result range.
      */
     public function get_bookings($args = array()) {
         global $wpdb;
@@ -172,7 +175,7 @@ class BBE_Database {
             'date_from'   => '',
             'date_to'     => '',
             'property_id' => 0,
-            'per_page'    => 20,
+            'per_page'    => 25,
             'paged'       => 1,
             'orderby'     => 'created_at',
             'order'       => 'DESC',
@@ -215,28 +218,39 @@ class BBE_Database {
         $order   = 'ASC' === strtoupper($args['order']) ? 'ASC' : 'DESC';
 
         $per_page = max(1, intval($args['per_page']));
-        $offset   = (max(1, intval($args['paged'])) - 1) * $per_page;
-
         $where_sql = implode(' AND ', $where);
 
-        $count_sql = "SELECT COUNT(*) FROM {$this->bookings_table} WHERE $where_sql";
+        $count_sql = "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count FROM {$this->bookings_table} WHERE $where_sql";
         if (!empty($values)) {
             $count_sql = $wpdb->prepare($count_sql, $values);
         }
-        $total = intval($wpdb->get_var($count_sql));
+        $counts = $wpdb->get_row($count_sql);
+        $total = $counts ? intval($counts->total) : 0;
+        $pages = (int) ceil($total / $per_page);
+        // A deletion or filter change can leave the requested page out of range.
+        $paged = min(max(1, intval($args['paged'])), max(1, $pages));
+        $offset = ($paged - 1) * $per_page;
 
+        // The ID tie-breaker keeps entries in a stable order across pages when
+        // multiple bookings have the same received timestamp (or sort value).
+        $order_sql = $orderby . ' ' . $order;
+        if ($orderby !== 'id') {
+            $order_sql .= ', id ' . $order;
+        }
         // created_at is a database-generated DATETIME in the database session's
         // timezone. Convert it to an instant before applying the WP timezone.
-        $sql      = "SELECT *, UNIX_TIMESTAMP(created_at) AS bbe_created_timestamp FROM {$this->bookings_table} WHERE $where_sql ORDER BY $orderby $order LIMIT %d OFFSET %d";
+        $sql      = "SELECT *, UNIX_TIMESTAMP(created_at) AS bbe_created_timestamp FROM {$this->bookings_table} WHERE $where_sql ORDER BY $order_sql LIMIT %d OFFSET %d";
         $values[] = $per_page;
         $values[] = $offset;
 
         $bookings = $wpdb->get_results($wpdb->prepare($sql, $values));
 
         return array(
-            'bookings' => $bookings,
-            'total'    => $total,
-            'pages'    => (int) ceil($total / $per_page),
+            'bookings'      => $bookings,
+            'total'         => $total,
+            'pending_count' => $counts ? intval($counts->pending_count) : 0,
+            'pages'         => $pages,
+            'paged'         => $paged,
         );
     }
 

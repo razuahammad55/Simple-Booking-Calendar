@@ -31,12 +31,9 @@ foreach ($props as $p) {
     $prop_posts[(int) $p->id] = (int) $p->post_id;
 }
 
-$pending_count = 0;
-foreach ($result['bookings'] as $row) {
-    if ($row->status === 'pending') {
-        $pending_count++;
-    }
-}
+$pending_count = $result['pending_count'];
+$has_filters = $args['search'] !== '' || $args['status'] !== '' || $args['property_id']
+    || $args['date_from'] !== '' || $args['date_to'] !== '';
 ?>
 <div class="wrap bbe-wrap">
     <div class="bbe-page-head">
@@ -110,8 +107,13 @@ foreach ($result['bookings'] as $row) {
         <?php if (empty($result['bookings'])) : ?>
             <div class="bbe-empty">
                 <span class="dashicons dashicons-calendar"></span>
-                <h3><?php esc_html_e('No bookings yet', 'bluebird-booking'); ?></h3>
-                <p><?php esc_html_e('Reservation requests submitted through your website will appear here.', 'bluebird-booking'); ?></p>
+                <?php if ($has_filters) : ?>
+                    <h3><?php esc_html_e('No bookings found', 'bluebird-booking'); ?></h3>
+                    <p><?php esc_html_e('Try changing your filters.', 'bluebird-booking'); ?></p>
+                <?php else : ?>
+                    <h3><?php esc_html_e('No bookings yet', 'bluebird-booking'); ?></h3>
+                    <p><?php esc_html_e('Reservation requests submitted through your website will appear here.', 'bluebird-booking'); ?></p>
+                <?php endif; ?>
             </div>
         <?php else : ?>
             <table class="bbe-table bbe-bookings-table">
@@ -211,27 +213,52 @@ foreach ($result['bookings'] as $row) {
         <?php endif; ?>
     </div>
 
-    <?php if (!empty($result['pages']) && $result['pages'] > 1) : ?>
-        <div class="bbe-pagination">
-            <?php
-            echo wp_kses_post(paginate_links(array(
-                'base'      => add_query_arg(array(
+    <?php if ($result['total'] >= $args['per_page']) : ?>
+        <nav class="bbe-pagination" aria-label="<?php esc_attr_e('Booking pages', 'bluebird-booking'); ?>">
+            <span class="bbe-pagination-count">
+                <?php
+                $first = ($result['paged'] - 1) * $args['per_page'] + 1;
+                $last = min($result['paged'] * $args['per_page'], $result['total']);
+                printf(
+                    /* translators: 1: first booking, 2: last booking, 3: total bookings. */
+                    esc_html(_n('Showing %1$s–%2$s of %3$s booking', 'Showing %1$s–%2$s of %3$s bookings', $result['total'], 'bluebird-booking')),
+                    esc_html(number_format_i18n($first)),
+                    esc_html(number_format_i18n($last)),
+                    esc_html(number_format_i18n($result['total']))
+                );
+                ?>
+            </span>
+            <?php if ($result['pages'] > 1) : ?>
+                <?php
+                // Explicitly keep the active filters and sort on every link.
+                $pagination_base = add_query_arg(rawurlencode_deep(array(
                     'page'      => 'bbe-bookings',
                     'status'    => $args['status'],
-                    's'         => rawurlencode($args['search']),
+                    's'         => $args['search'],
                     'property'  => $args['property_id'],
                     'date_from' => $args['date_from'],
                     'date_to'   => $args['date_to'],
-                ), admin_url('admin.php')) . '&paged=%#%',
-                'format'    => '',
-                'current'   => $args['paged'],
-                'total'     => $result['pages'],
-                'prev_text' => '&larr;',
-                'next_text' => '&rarr;',
-                'type'      => 'list',
-            )));
-            ?>
-        </div>
+                    'orderby'   => $args['orderby'],
+                    'order'     => $args['order'],
+                )), admin_url('admin.php')) . '%_%';
+                // Older WordPress versions strip aria-current from post HTML.
+                // Keep that core pagination attribute for screen-reader users.
+                $allowed_pagination_html = wp_kses_allowed_html('post');
+                $allowed_pagination_html['span']['aria-current'] = true;
+                echo wp_kses(paginate_links(array(
+                    'base'      => $pagination_base,
+                    'format'    => '&paged=%#%',
+                    'current'   => $result['paged'],
+                    'total'     => $result['pages'],
+                    'prev_text' => '&larr; ' . esc_html__('Previous', 'bluebird-booking'),
+                    'next_text' => esc_html__('Next', 'bluebird-booking') . ' &rarr;',
+                    'type'      => 'list',
+                )), $allowed_pagination_html);
+                ?>
+            <?php else : ?>
+                <ul class="page-numbers"><li><span class="page-numbers current" aria-current="page">1</span></li></ul>
+            <?php endif; ?>
+        </nav>
     <?php endif; ?>
 </div>
 

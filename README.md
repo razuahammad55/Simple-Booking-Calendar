@@ -146,6 +146,10 @@ Calendar sync health* warns you when runs are overdue.
 | Check sync is healthy | **Sync & Settings** |
 | Remove test data | Suite editor → **Remove imported dates** |
 
+In Milestone-2, **Bookings** shows up to 25 requests per page, newest first by
+default. Use the page controls below the list to reach older requests; search,
+status, suite, and date filters remain in effect while paging.
+
 ---
 
 ## Development
