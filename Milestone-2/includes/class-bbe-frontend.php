@@ -472,6 +472,7 @@ class BBE_Frontend {
 
         $suite    = isset($_POST['suite']) ? sanitize_text_field(wp_unslash($_POST['suite'])) : '';
         $property = $this->plugin->properties->resolve($suite);
+        $submission = BBE_Submission_Info::capture();
 
         $data = array(
             'property_id' => $property ? $property->id : 0,
@@ -483,11 +484,17 @@ class BBE_Frontend {
             'check_out'   => isset($_POST['check_out']) ? sanitize_text_field(wp_unslash($_POST['check_out'])) : '',
             'guest_notes' => isset($_POST['guest_notes']) ? sanitize_textarea_field(wp_unslash($_POST['guest_notes'])) : '',
             'source'      => 'website',
+            'submission_ip' => $submission['ip'],
+            'submission_device' => $submission['device'],
         );
 
         $result = $this->plugin->bookings->create_booking($data);
 
         if (!empty($result['success'])) {
+            // The public response does not need the administrator-only metadata.
+            if (isset($result['booking']) && is_object($result['booking'])) {
+                unset($result['booking']->submission_ip, $result['booking']->submission_device);
+            }
             wp_send_json_success($result);
         }
 

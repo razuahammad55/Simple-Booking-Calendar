@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.6.5
+ * Version: 1.6.6
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.6.5');
+define('BBE_VERSION', '1.6.6');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -59,6 +59,7 @@ define('BBE_SUITE_SLUG', 'suites');
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-menu-icons.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-activator.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-deactivator.php';
+require_once BBE_PLUGIN_DIR . 'includes/class-bbe-submission-info.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-database.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-properties.php';
 require_once BBE_PLUGIN_DIR . 'includes/class-bbe-cpt.php';
@@ -179,6 +180,7 @@ final class Bluebird_Booking {
     public function maybe_upgrade() {
         $this->ical_sync->maybe_upgrade();
         $this->db->maybe_upgrade_booking_utc();
+        $this->db->maybe_upgrade_booking_submission();
     }
 
     /**

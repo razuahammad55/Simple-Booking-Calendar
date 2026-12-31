@@ -1,11 +1,12 @@
 /* Admin calendar/booking checks against a disposable WordPress fixture. */
 const fs = require('fs');
 const http = require('http');
-const { chromium } = require('playwright');
+const { chromium } = require('playwright-core');
 
 const host = process.env.WP_TEST_HOST;
 const target = process.env.WP_PROXY_TARGET;
 const statePath = process.env.BBE_ADMIN_FIXTURE_STATE;
+const loginToken = process.env.BBE_PAGINATION_LOGIN_TOKEN;
 if (!host || !target || !statePath) {
     throw new Error('Set WP_TEST_HOST, WP_PROXY_TARGET and BBE_ADMIN_FIXTURE_STATE for a disposable site.');
 }
@@ -76,12 +77,15 @@ function cookieObject(raw) {
     });
     const page = await context.newPage();
     page.on('pageerror', error => failures.push(error.message));
-    const login = await localRequest('GET', '/');
+    // Prefer the token-protected helper on a local disposable site; the
+    // original Playground auto-login fixture remains supported as a fallback.
+    const fixtureHeaders = loginToken ? { 'x-bbe-test-token': loginToken } : {};
+    const login = await localRequest('GET', loginToken ? '/bbe-pagination-login.php' : '/', fixtureHeaders);
     await context.addCookies((login.headers['set-cookie'] || []).map(cookieObject));
     const year = Number(state.manual_start.slice(0, 4));
     const month = Number(state.manual_start.slice(5, 7));
     const calendarUrl = origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_a, year, month });
-    await page.goto(calendarUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(calendarUrl, { waitUntil: 'load' });
     const menu = page.locator('#toplevel_page_bbe-bookings .wp-submenu');
     const menuText = await menu.innerText();
     check(menuText.includes('iCal Sync') && !menuText.includes('Blocked Dates') && !menuText.includes('Calendar Synchronization'), 'admin submenu has iCal Sync and no Blocked Dates item');
@@ -122,9 +126,9 @@ function cookieObject(raw) {
         return { status: response.status, body: (await response.text()).trim() };
     }, String(state.manual_a));
     check(invalidNonce.status === 403 && invalidNonce.body === '-1', 'invalid removal nonce is rejected');
-    const subscriber = await localRequest('GET', '/bbe-ajax-run.php?fixture=run', { cookie: 'playground_auto_login_already_happened=1' });
+    const subscriber = await localRequest('GET', '/bbe-ajax-run.php?fixture=run', { ...fixtureHeaders, cookie: 'playground_auto_login_already_happened=1' });
     const subscriberCookie = (subscriber.headers['set-cookie'] || []).map(value => value.split(';')[0]).concat('playground_auto_login_already_happened=1').join('; ');
-    const nonceResponse = await localRequest('GET', '/bbe-ajax-run.php?fixture=run&nonce=1', { cookie: subscriberCookie });
+    const nonceResponse = await localRequest('GET', '/bbe-ajax-run.php?fixture=run&nonce=1', { ...fixtureHeaders, cookie: subscriberCookie });
     const subscriberNonce = JSON.parse(nonceResponse.body.toString()).nonce;
     const body = new URLSearchParams({ action: 'bbe_delete_blocked_date', nonce: subscriberNonce, block_id: String(state.manual_a) }).toString();
     const subscriberResult = await localRequest('POST', '/wp-admin/admin-ajax.php', { cookie: subscriberCookie, 'content-type': 'application/x-www-form-urlencoded' }, body);
@@ -156,17 +160,17 @@ function cookieObject(raw) {
     await page.locator('.bbe-modal-x').click();
     await page.setViewportSize({ width: 1365, height: 900 });
 
-    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_a, year: 2020, month: 1 }), { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_a, year: 2020, month: 1 }), { waitUntil: 'load' });
     check((await page.locator('.bbe-cell[data-date="2020-01-10"] .bbe-cell-sources').innerText()).includes('Airbnb'), 'past imported source is visible');
-    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_a, year: 2099, month: 4 }), { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_a, year: 2099, month: 4 }), { waitUntil: 'load' });
     check((await page.locator('.bbe-cell[data-date="2099-04-11"] .bbe-cell-sources').innerText()).includes('Airbnb · Vrbo'), 'both sources are visible beyond booking horizon');
-    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_b, year: 2099, month: 4 }), { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-calendar', property: state.property_b, year: 2099, month: 4 }), { waitUntil: 'load' });
     check((await page.locator('.bbe-cell[data-date="2099-04-11"] .bbe-cell-sources').innerText()).includes('Imported calendar'), 'other suite shows its own unknown source');
-    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-blocked', property: state.property_b }), { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-blocked', property: state.property_b }), { waitUntil: 'load' });
     check(await page.locator(`#bbe-manual-blocks-table tr[data-id="${state.manual_b}"]`).isVisible(), 'old direct Blocked Dates URL remains usable');
     check(await page.locator(`#bbe-manual-blocks-table tr[data-id="${state.import_current}"]`).count() === 0, 'old direct URL is manual-only');
 
-    await page.goto(origin + '/wp-admin/edit.php?' + new URLSearchParams({ post_type: 'bbe_suite', s: 'Admin Fixture' }), { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/wp-admin/edit.php?' + new URLSearchParams({ post_type: 'bbe_suite', s: 'Admin Fixture' }), { waitUntil: 'load' });
     check((await page.locator('th.column-bbe_rate').first().innerText()).includes('Rate Per Night') && (await page.locator('th.column-bbe_calendar_sync').first().innerText()).includes('Calendar Sync'), 'suite list shows both column headings');
     const rowA = page.locator(`#post-${state.post_a}`);
     const rowB = page.locator(`#post-${state.post_b}`);
@@ -179,13 +183,13 @@ function cookieObject(raw) {
     const gray = await rowB.locator('.bbe-sync-dot').evaluate(element => getComputedStyle(element).backgroundColor);
     check(green === 'rgb(34, 130, 78)' && gray === 'rgb(146, 156, 165)', 'configured and empty indicators have green and gray dots');
 
-    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-bookings', s: state.booking_ref }), { waitUntil: 'domcontentloaded' });
+    await page.goto(origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-bookings', s: state.booking_ref }), { waitUntil: 'load' });
     const bookingRow = page.locator(`.bbe-booking-row[data-id="${state.booking_id}"]`);
     check((await bookingRow.locator('td').nth(6).innerText()).trim() === 'Mar 9, 2024', 'booking list received date uses WordPress timezone');
     await bookingRow.locator('.bbe-btn-view').click();
     await page.locator('#bbe-modal .bbe-details-table').waitFor({ timeout: 30000 });
     const received = page.locator('#bbe-modal .bbe-details-table tr').filter({ has: page.locator('th', { hasText: 'Received' }) });
-    check((await received.locator('td').innerText()).trim() === 'March 9, 2024 8:30 pm', 'booking detail received time agrees with local list date');
+    check((await received.locator('td').innerText()).trim() === 'March 9, 2024 · 8:30 pm', 'booking detail received time agrees with local list date');
     check(failures.length === 0, 'browser has no uncaught page or proxy errors: ' + failures.join('; '));
     await browser.close();
     console.log(`Admin browser: ${checks} assertions passed.`);

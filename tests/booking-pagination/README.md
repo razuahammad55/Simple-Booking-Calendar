@@ -70,9 +70,10 @@ node tests/booking-pagination/browser.cjs
 
 Optionally set `BBE_CHROMIUM_ARGS` to a JSON array of Chromium launch flags.
 The test follows real page links, checks desktop/mobile layout and keyboard
-focus, and uses WordPress's actual booking detail, delete and status Ajax
-actions. Rerun the integration fixture before repeating the browser test: the
-browser intentionally modifies the test bookings. Stop the server and remove
-the temporary login helper when finished.
+focus, verifies each row has only View, and uses WordPress's actual booking
+detail, delete and status Ajax actions from the modal. Rerun the integration
+fixture before repeating the browser test: the browser intentionally modifies
+the test bookings. Stop the server and remove the temporary login helper when
+finished.
 
 SQLite/Playground tests do not replace testing on native MySQL/MariaDB.

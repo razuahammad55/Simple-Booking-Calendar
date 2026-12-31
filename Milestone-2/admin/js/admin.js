@@ -32,31 +32,70 @@
 
     var modalTrigger = null;
     var previousOverflow = '';
+    var activeBookingId = null;
+    var bookingViewSequence = 0;
+    var bookingDetailsCache = Object.create(null);
+    var pendingBookingActions = Object.create(null);
+    var prefetchTimer = null;
+    var suppressBookingPrefetch = false;
+    var suppressPrefetchUntil = 0;
+    var detailsCacheLifetime = 15000;
 
-    function openModal(html) {
+    function openModal(html, trigger) {
         var $modal = $('#bbe-modal');
         if (!$modal.length) return;
         if ($modal.prop('hidden')) {
-            modalTrigger = document.activeElement;
+            modalTrigger = trigger || document.activeElement;
             previousOverflow = document.body.style.overflow;
+        } else if (trigger) {
+            modalTrigger = trigger;
         }
         if (typeof html === 'string') {
             $('#bbe-modal-body').html(html);
         }
         $modal.prop('hidden', false);
+        $modal.find('.bbe-modal-panel').scrollTop(0);
         document.body.style.overflow = 'hidden';
         $modal.find('.bbe-modal-x').trigger('focus');
+    }
+
+    function forgetBookingDetails(id) {
+        var entry = bookingDetailsCache[id];
+        delete bookingDetailsCache[id];
+        if (entry && entry.request && entry.request.readyState !== 4) {
+            entry.request.abort();
+        }
+    }
+
+    function endBookingView() {
+        bookingViewSequence++;
+        if (activeBookingId) {
+            var entry = bookingDetailsCache[activeBookingId];
+            // Completed responses may be reused briefly. Never let an in-flight
+            // response reopen or overwrite a modal that has been closed.
+            if (entry && entry.request) forgetBookingDetails(activeBookingId);
+        }
+        activeBookingId = null;
+        clearTimeout(prefetchTimer);
     }
 
     function closeModal() {
         var $modal = $('#bbe-modal');
         if (!$modal.length || $modal.prop('hidden')) return;
+        // The pointer may still be over View when the overlay disappears.
+        if (activeBookingId) suppressPrefetchUntil = Date.now() + 500;
+        endBookingView();
         $modal.prop('hidden', true);
         if (!$modal.data('persistent')) {
-            $('#bbe-modal-body').empty();
+            $('#bbe-modal-body').empty().removeAttr('aria-busy');
+            $('#bbe-booking-live').empty();
         }
         document.body.style.overflow = previousOverflow;
-        if (modalTrigger && document.contains(modalTrigger)) modalTrigger.focus();
+        if (modalTrigger && document.contains(modalTrigger)) {
+            suppressBookingPrefetch = true;
+            modalTrigger.focus();
+            suppressBookingPrefetch = false;
+        }
         modalTrigger = null;
     }
 
@@ -69,11 +108,14 @@
             event.preventDefault();
             closeModal();
         } else if (event.key === 'Tab') {
-            var $focusable = $modal.find('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]').filter(':visible');
+            var $focusable = $modal.find('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]').filter(':visible');
             if (!$focusable.length) return;
             var first = $focusable.first()[0];
             var last = $focusable.last()[0];
-            if (event.shiftKey && document.activeElement === first) {
+            if (!$.contains($modal[0], document.activeElement)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first).focus();
+            } else if (event.shiftKey && document.activeElement === first) {
                 event.preventDefault();
                 last.focus();
             } else if (!event.shiftKey && document.activeElement === last) {
@@ -85,80 +127,160 @@
 
     /* --------------------------------------------------------- booking actions */
 
-    function statusAction(button, status, confirmText) {
-        var $btn = $(button);
-        var id = $btn.data('id');
+    function bookingResponseMessage(res, fallback) {
+        return res && res.data && typeof res.data.message === 'string' ? res.data.message : fallback;
+    }
 
-        if (confirmText && !window.confirm(confirmText)) {
-            return;
+    function bookingRequestMessage(xhr, fallback) {
+        return bookingResponseMessage(xhr && xhr.responseJSON, fallback);
+    }
+
+    // Prefetch only the row the administrator is likely to open. Data stays in
+    // this page's memory, never in browser storage, and is discarded on reload.
+    function getBookingDetails(id) {
+        var entry = bookingDetailsCache[id];
+        if (entry && entry.html && Date.now() - entry.fetchedAt < detailsCacheLifetime) {
+            return $.Deferred().resolve({ success: true, data: { html: entry.html } }).promise();
         }
+        if (entry && entry.request) return entry.request;
 
+        var request = post('bbe_get_booking_details', { booking_id: id });
+        entry = { request: request };
+        bookingDetailsCache[id] = entry;
+        request.done(function (res) {
+            if (bookingDetailsCache[id] !== entry) return;
+            if (res && res.success && res.data && typeof res.data.html === 'string') {
+                bookingDetailsCache[id] = { html: res.data.html, fetchedAt: Date.now() };
+            } else {
+                delete bookingDetailsCache[id];
+            }
+        }).fail(function () {
+            if (bookingDetailsCache[id] === entry) delete bookingDetailsCache[id];
+        });
+        return request;
+    }
+
+    function bookingState(message, isError, id) {
+        var $body = $('#bbe-modal-body');
+        var hadFocus = $body[0] && $.contains($body[0], document.activeElement);
+        var $state = $('<div class="bbe-booking-state" />');
+        $('<h2 id="bbe-booking-modal-title" />').text(t('bookingDetails', 'Booking details')).appendTo($state);
+        var $message = $('<p />');
+        if (isError) $message.attr('role', 'alert');
+        if (!isError) $('<span class="bbe-booking-spinner" aria-hidden="true" />').appendTo($message);
+        $('<span />').text(message).appendTo($message);
+        $state.append($message);
+        if (isError) {
+            $('<button type="button" class="bbe-btn bbe-btn-primary bbe-booking-retry" />')
+                .attr('data-id', id).text(t('retry', 'Try again')).appendTo($state);
+        }
+        $body.empty().append($state).attr('aria-busy', isError ? 'false' : 'true');
+        if (isError) $('#bbe-booking-live').empty();
+        if (hadFocus) $('#bbe-modal .bbe-modal-x').trigger('focus');
+    }
+
+    function isCurrentBookingView(id, sequence) {
+        return activeBookingId === id && bookingViewSequence === sequence && !$('#bbe-modal').prop('hidden');
+    }
+
+    function showBooking(id, trigger, force) {
+        id = String(id || '');
+        if (!/^\d+$/.test(id)) return;
+        if (activeBookingId && activeBookingId !== id) endBookingView();
+        if (force) forgetBookingDetails(id);
+        activeBookingId = id;
+        var sequence = ++bookingViewSequence;
+        var updating = !!pendingBookingActions[id];
+        var message = updating ? t('updatingBooking', 'Updating booking…') : t('loadingBooking', 'Loading booking details…');
+        bookingState(message, false, id);
+        openModal(undefined, trigger);
+        // Keep the live region outside the aria-busy body so it is announced.
+        $('#bbe-booking-live').text(message);
+        if (updating) return;
+
+        getBookingDetails(id).done(function (res) {
+            if (!isCurrentBookingView(id, sequence)) return;
+            if (res && res.success && res.data && typeof res.data.html === 'string') {
+                $('#bbe-modal-body').html(res.data.html).attr('aria-busy', 'false');
+                $('#bbe-booking-live').text(t('bookingLoaded', 'Booking details loaded.'));
+            } else {
+                bookingState(bookingResponseMessage(res, t('bookingLoadError', 'Could not load booking details. Please try again.')), true, id);
+            }
+        }).fail(function (xhr) {
+            if (!isCurrentBookingView(id, sequence)) return;
+            bookingState(bookingRequestMessage(xhr, t('bookingLoadError', 'Could not load booking details. Please try again.')), true, id);
+        });
+    }
+
+    $(document).on('mouseenter focusin', '.bbe-btn-view', function () {
+        var id = String($(this).data('id') || '');
+        clearTimeout(prefetchTimer);
+        if (suppressBookingPrefetch || Date.now() < suppressPrefetchUntil || !/^\d+$/.test(id) || pendingBookingActions[id]) return;
+        prefetchTimer = setTimeout(function () { getBookingDetails(id); }, 150);
+    }).on('mouseleave focusout', '.bbe-btn-view', function () {
+        clearTimeout(prefetchTimer);
+    });
+
+    $(document).on('click', '.bbe-btn-view', function () {
+        clearTimeout(prefetchTimer);
+        showBooking($(this).data('id'), this, false);
+    });
+
+    $(document).on('click', '.bbe-booking-retry', function () {
+        showBooking($(this).data('id'), null, true);
+    });
+
+    function bookingAction(button, action, data, confirmText) {
+        var $btn = $(button);
+        var $details = $btn.closest('.bbe-details');
+        var id = String($btn.data('id') || '');
+        var expectedStatus = $details.attr('data-status');
+        if (!/^\d+$/.test(id) || !expectedStatus || pendingBookingActions[id]) return;
+        if (confirmText && !window.confirm(confirmText)) return;
+
+        pendingBookingActions[id] = true;
+        // A cached or still-running View must never restore pre-action controls.
+        if (activeBookingId === id) bookingViewSequence++;
+        forgetBookingDetails(id);
+        $details.find('.bbe-details-actions button').prop('disabled', true);
         busy($btn);
 
-        post('bbe_update_booking_status', { booking_id: id, status: status })
+        function failed(message) {
+            delete pendingBookingActions[id];
+            if (activeBookingId === id && !$('#bbe-modal').prop('hidden')) {
+                bookingState(message, true, id);
+            } else {
+                window.alert(message);
+            }
+        }
+
+        post(action, $.extend({ booking_id: id, expected_status: expectedStatus }, data || {}))
             .done(function (res) {
                 if (res && res.success) {
                     window.location.reload();
                 } else {
-                    window.alert((res.data && res.data.message) || t('error', 'Something went wrong.'));
-                    unbusy($btn);
+                    failed(bookingResponseMessage(res, t('error', 'Something went wrong.')));
                 }
             })
-            .fail(function () {
-                window.alert(t('error', 'Something went wrong.'));
-                unbusy($btn);
+            .fail(function (xhr) {
+                failed(bookingRequestMessage(xhr, t('error', 'Something went wrong.')));
             });
     }
 
     $(document).on('click', '.bbe-btn-approve', function () {
-        statusAction(this, 'approved', t('confirmApprove', 'Approve this booking?'));
+        bookingAction(this, 'bbe_update_booking_status', { status: 'approved' }, t('confirmApprove', 'Approve this booking?'));
     });
 
     $(document).on('click', '.bbe-btn-reject', function () {
-        statusAction(this, 'rejected', t('confirmReject', 'Reject this booking?'));
+        bookingAction(this, 'bbe_update_booking_status', { status: 'rejected' }, t('confirmReject', 'Reject this booking?'));
     });
 
     $(document).on('click', '.bbe-btn-cancel', function () {
-        statusAction(this, 'cancelled', t('confirmCancel', 'Cancel this booking?'));
+        bookingAction(this, 'bbe_update_booking_status', { status: 'cancelled' }, t('confirmCancel', 'Cancel this booking?'));
     });
 
     $(document).on('click', '.bbe-btn-delete', function () {
-        var $btn = $(this);
-
-        if (!window.confirm(t('confirmDelete', 'Delete this booking permanently?'))) {
-            return;
-        }
-
-        busy($btn);
-
-        post('bbe_delete_booking', { booking_id: $btn.data('id') })
-            .done(function () {
-                window.location.reload();
-            })
-            .fail(function () {
-                window.alert(t('error', 'Something went wrong.'));
-                unbusy($btn);
-            });
-    });
-
-    $(document).on('click', '.bbe-btn-view', function () {
-        var $btn = $(this);
-        $btn.prop('disabled', true).addClass('is-loading').attr('aria-busy', 'true');
-
-        post('bbe_get_booking_details', { booking_id: $btn.data('id') })
-            .done(function (res) {
-                if (res && res.success) {
-                    openModal(res.data.html);
-                } else {
-                    window.alert((res && res.data && res.data.message) || t('error', 'Something went wrong.'));
-                }
-            })
-            .fail(function () {
-                window.alert(t('error', 'Something went wrong.'));
-            })
-            .always(function () {
-                $btn.prop('disabled', false).removeClass('is-loading').removeAttr('aria-busy');
-            });
+        bookingAction(this, 'bbe_delete_booking', {}, t('confirmDelete', 'Delete this booking permanently?'));
     });
 
     /* -------------------------------------------------------- manual blocks */

@@ -57,6 +57,8 @@ class BBE_Activator {
             source varchar(30) NOT NULL DEFAULT 'website',
             created_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
             created_at_utc datetime DEFAULT NULL,
+            submission_ip varchar(45) DEFAULT NULL,
+            submission_device varchar(255) DEFAULT NULL,
             updated_at datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY  (id),
             UNIQUE KEY booking_reference (booking_reference),

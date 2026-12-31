@@ -361,25 +361,6 @@
     margin-bottom: 2px;
 }
 
-/* Both labels occupy the same grid cell, reserving the wider one's width. */
-.bbe-actions-cell .bbe-btn-view {
-    display: inline-grid;
-    grid-template-areas: 'label';
-}
-
-.bbe-btn-view > span {
-    grid-area: label;
-}
-
-.bbe-btn-view .bbe-view-loading,
-.bbe-btn-view.is-loading .bbe-view-label {
-    visibility: hidden;
-}
-
-.bbe-btn-view.is-loading .bbe-view-loading {
-    visibility: visible;
-}
-
 /* ------------------------------------------------------------------ status */
 
 .bbe-status {
@@ -801,85 +782,434 @@
     color: var(--bbe-ink-soft);
 }
 
-/* --------------------------------------------------------------- details */
+/* ---------------------------------------------------- booking detail modal */
+
+/* Do not change the size of the separate manual-block modal. */
+.bbe-booking-modal .bbe-modal-panel {
+    max-width: 700px;
+    max-height: calc(100vh - 40px);
+    padding: 0;
+    border: 1px solid #c9c9d0;
+    border-radius: 15px;
+}
+
+.bbe-booking-modal .bbe-modal-x {
+    top: 19px;
+    right: 20px;
+    z-index: 2;
+    color: #384253;
+}
+
+.bbe-details {
+    color: #20232a;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.bbe-details-content {
+    padding: 26px 26px 16px;
+}
+
+.bbe-details-head {
+    padding-right: 35px;
+}
+
+.bbe-details-title-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+    margin-bottom: 8px;
+}
 
 .bbe-details-head h2 {
-    margin: 0 0 4px;
-    font-size: 20px;
+    margin: 0;
+    color: #1d2028;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 26px;
+    line-height: 1.2;
+    font-weight: 700;
+}
+
+.bbe-details-title-line .bbe-status {
+    padding: 4px 10px;
+    font-size: 11px;
+    letter-spacing: 0;
+}
+
+.bbe-details-title-line .bbe-status::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: currentColor;
+    vertical-align: 1px;
+}
+
+.bbe-details-head .bbe-ref {
+    display: inline-block;
+    padding: 4px 10px;
+    border: 1px solid #d9d7e3;
+    border-radius: 7px;
+    background: #f6f4fa;
+    color: #10246f;
+    font-size: 11px;
+}
+
+.bbe-details-stay {
+    margin: 16px 0 18px;
+    overflow: hidden;
+    border: 1px solid #d8d7e0;
+    border-radius: 10px;
+    background: #f5f3f9;
 }
 
 .bbe-details-dates {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
     gap: 12px;
-    margin: 18px 0;
-    padding: 14px 16px;
-    background: var(--bbe-bg-soft);
-    border: 1px solid var(--bbe-line);
-    border-radius: 10px;
+    padding: 15px 16px;
+}
+
+.bbe-details-dates > div {
+    min-width: 0;
 }
 
 .bbe-detail-label {
     display: block;
-    font-size: 10.5px;
-    font-weight: 600;
-    letter-spacing: .05em;
+    margin-bottom: 2px;
+    color: #4c5261;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: .025em;
     text-transform: uppercase;
-    color: var(--bbe-ink-soft);
-    margin-bottom: 3px;
+}
+
+.bbe-details-dates strong {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.bbe-details-price {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 13px 16px;
+    border-top: 1px solid #d8d7e0;
+    background: #eeedf6;
+    color: #454959;
+}
+
+.bbe-details-total {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.bbe-details-total > span {
+    font-size: 11px;
+    text-transform: uppercase;
+}
+
+.bbe-details-total strong {
+    color: #10246f;
+    font-size: 16px;
 }
 
 .bbe-details-table {
     width: 100%;
+    margin: 0 0 17px;
     border-collapse: collapse;
-    margin-bottom: 16px;
+    table-layout: fixed;
+}
+
+.bbe-details-table th,
+.bbe-details-table td {
+    padding: 10px 0;
+    border-bottom: 1px solid #dedee2;
+    background: none;
+    font-size: 14px;
+    line-height: 1.35;
+    text-align: left;
+    vertical-align: top;
 }
 
 .bbe-details-table th {
-    text-align: left;
     width: 34%;
-    padding: 8px 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--bbe-ink-soft);
-    border-bottom: 1px solid #f2f4f6;
-    background: none;
+    color: #4e5360;
+    font-weight: 400;
 }
 
-.bbe-details-table td {
-    padding: 8px 0;
-    font-size: 13px;
-    border-bottom: 1px solid #f2f4f6;
+.bbe-details-table tr:last-child th,
+.bbe-details-table tr:last-child td {
+    border-bottom: 0;
+}
+
+.bbe-details-table a {
+    color: #10246f;
+    text-decoration: none;
+}
+
+.bbe-details-table a:hover {
+    text-decoration: underline;
+}
+
+.bbe-details-source {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.bbe-details svg {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .bbe-details-notes {
-    background: var(--bbe-bg-soft);
-    border-left: 3px solid var(--bbe-accent);
-    border-radius: 0 8px 8px 0;
-    padding: 12px 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
     margin-bottom: 16px;
-    font-size: 13px;
+    padding: 12px 16px;
+    border: 1px solid #dcdae3;
+    background: #f7f5fb;
 }
 
-.bbe-details-notes h4 {
-    margin: 0 0 5px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: .05em;
-    text-transform: uppercase;
-    color: var(--bbe-ink-soft);
+.bbe-details-notes > svg {
+    margin-top: 2px;
+    color: #4c5261;
 }
 
 .bbe-details-notes p {
     margin: 0;
 }
 
+.bbe-submission {
+    border: 1px solid #dedce5;
+}
+
+.bbe-submission summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 16px;
+    background: #f8f6fb;
+    color: #454a57;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+}
+
+.bbe-submission summary::-webkit-details-marker,
+.bbe-details-more summary::-webkit-details-marker {
+    display: none;
+}
+
+.bbe-submission[open] summary {
+    border-bottom: 1px solid #dedce5;
+}
+
+.bbe-submission-chevron {
+    margin-left: auto;
+}
+
+.bbe-submission:not([open]) .bbe-submission-chevron {
+    transform: rotate(180deg);
+}
+
+.bbe-submission-values {
+    display: flex;
+    justify-content: space-between;
+    gap: 15px;
+    padding: 12px 16px;
+    font-size: 12px;
+}
+
+.bbe-submission-ip {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-weight: 600;
+}
+
+.bbe-submission-device {
+    text-align: right;
+}
+
 .bbe-details-actions {
     display: flex;
-    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
-    padding-top: 16px;
-    border-top: 1px solid var(--bbe-line);
+    gap: 10px;
+    padding: 15px 26px;
+    border-top: 1px solid #d4d2dc;
+    background: #f6f4fa;
+}
+
+.bbe-details-actions-left,
+.bbe-details-actions-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.bbe-details-actions .bbe-btn {
+    box-sizing: border-box;
+    min-height: 38px;
+    font-weight: 600;
+}
+
+.bbe-details-actions .bbe-btn-primary {
+    border-color: #10246f;
+    background: #10246f;
+    color: #fff;
+}
+
+.bbe-details-actions .bbe-btn-primary:hover {
+    border-color: #1b347f;
+    background: #1b347f;
+}
+
+.bbe-details-more {
+    position: relative;
+}
+
+.bbe-details-more summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 38px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: #555e6a;
+    cursor: pointer;
+    list-style: none;
+}
+
+.bbe-details-more summary:hover,
+.bbe-details-more[open] summary {
+    border-color: #d4d2dc;
+    background: #fff;
+}
+
+.bbe-details-more-menu {
+    position: absolute;
+    z-index: 3;
+    bottom: calc(100% + 6px);
+    left: 0;
+    min-width: 150px;
+    padding: 4px;
+    border: 1px solid #d9d7df;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 8px 20px rgba(20, 24, 40, .15);
+}
+
+.bbe-details-more-menu button {
+    width: 100%;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: #a4372e;
+    text-align: left;
+    cursor: pointer;
+}
+
+.bbe-details-more-menu button:hover {
+    background: #fdf0ee;
+}
+
+.bbe-booking-state {
+    min-height: 120px;
+    padding: 30px 26px;
+    color: #454b57;
+}
+
+.bbe-booking-state h2 {
+    margin: 0 35px 14px 0;
+    color: #20232a;
+    font-size: 20px;
+}
+
+.bbe-booking-state p {
+    margin: 0 0 16px;
+}
+
+.bbe-booking-spinner {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    margin-right: 7px;
+    border: 2px solid #d5d7e3;
+    border-top-color: #10246f;
+    border-radius: 50%;
+    vertical-align: -3px;
+    animation: bbe-spin .8s linear infinite;
+}
+
+@keyframes bbe-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 600px) {
+    .bbe-booking-modal {
+        padding: 12px;
+    }
+
+    .bbe-booking-modal .bbe-modal-panel {
+        max-height: calc(100vh - 24px);
+    }
+
+    .bbe-details-content {
+        padding: 22px 18px 14px;
+    }
+
+    .bbe-details-head h2 {
+        font-size: 23px;
+    }
+
+    .bbe-details-dates {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .bbe-details-actions {
+        padding: 14px 18px;
+    }
+}
+
+@media (max-width: 380px) {
+    .bbe-submission-values {
+        flex-wrap: wrap;
+    }
+
+    .bbe-submission-device {
+        text-align: left;
+    }
+
+    .bbe-details-actions-right {
+        justify-content: flex-end;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bbe-booking-modal .bbe-modal-panel,
+    .bbe-booking-spinner {
+        animation: none;
+    }
 }
 
 /* ------------------------------------------------------------ block panel */

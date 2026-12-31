@@ -192,19 +192,7 @@ $has_filters = $args['search'] !== '' || $args['status'] !== '' || $args['proper
                             </td>
                             <td class="bbe-muted"><?php echo esc_html($this->format_booking_received($b, 'M j, Y')); ?></td>
                             <td class="bbe-ta-r bbe-actions-cell">
-                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>">
-                                    <span class="bbe-view-label"><?php esc_html_e('View', 'bluebird-booking'); ?></span>
-                                    <span class="bbe-view-loading"><?php esc_html_e('Loading…', 'bluebird-booking'); ?></span>
-                                </button>
-                                <?php if ($b->status === 'pending') : ?>
-                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-primary bbe-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Approve', 'bluebird-booking'); ?></button>
-                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-danger bbe-btn-reject" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Decline', 'bluebird-booking'); ?></button>
-                                <?php elseif ($b->status === 'approved') : ?>
-                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-danger bbe-btn-cancel" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Cancel', 'bluebird-booking'); ?></button>
-                                <?php else : ?>
-                                    <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-approve" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Reinstate', 'bluebird-booking'); ?></button>
-                                <?php endif; ?>
-                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-quiet bbe-btn-delete" data-id="<?php echo esc_attr($b->id); ?>" title="<?php esc_attr_e('Delete', 'bluebird-booking'); ?>">&times;</button>
+                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('View', 'bluebird-booking'); ?></button>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -262,10 +250,11 @@ $has_filters = $args['search'] !== '' || $args['status'] !== '' || $args['proper
     <?php endif; ?>
 </div>
 
-<div id="bbe-modal" class="bbe-modal" hidden>
+<div id="bbe-modal" class="bbe-modal bbe-booking-modal" hidden>
     <div class="bbe-modal-backdrop" data-bbe-close></div>
-    <div class="bbe-modal-panel" role="dialog" aria-modal="true">
+    <div class="bbe-modal-panel" role="dialog" aria-modal="true" aria-labelledby="bbe-booking-modal-title">
         <button type="button" class="bbe-modal-x" data-bbe-close aria-label="<?php esc_attr_e('Close', 'bluebird-booking'); ?>">&times;</button>
+        <div id="bbe-booking-live" class="screen-reader-text" role="status" aria-live="polite" aria-atomic="true"></div>
         <div id="bbe-modal-body"></div>
     </div>
 </div>
