@@ -278,12 +278,8 @@ class BBE_Notifications {
             'rejected' => array('#fceceb', '#ad3433', '#ebbbbb', 'x-red'),
         );
         $color = isset($colors[$tone]) ? $colors[$tone] : $colors['pending'];
-        $is_status = in_array($tone, array('approved', 'rejected'), true);
-        $marker = $color[3] ? $this->icon($color[3], $is_status ? 14 : 12) : '<span aria-hidden="true" style="font-size:11px;line-height:12px;">&#9679;</span>';
-        $padding = $is_status ? '4px 12px' : '3px 10px';
-        $font_size = $is_status ? '14px' : '12px';
-        $line_height = $is_status ? '20px' : '16px';
-        return '<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td style="border:1px solid ' . esc_attr($color[2]) . ';border-radius:20px;background-color:' . esc_attr($color[0]) . ';padding:' . esc_attr($padding) . ';color:' . esc_attr($color[1]) . ';font-family:Arial,Helvetica,sans-serif;font-size:' . esc_attr($font_size) . ';line-height:' . esc_attr($line_height) . ';">'
+        $marker = $color[3] ? $this->icon($color[3], 12) : '<span aria-hidden="true" style="font-size:11px;line-height:12px;">&#9679;</span>';
+        return '<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td style="border:1px solid ' . esc_attr($color[2]) . ';border-radius:20px;background-color:' . esc_attr($color[0]) . ';padding:3px 10px;color:' . esc_attr($color[1]) . ';font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;">'
             . $marker . '&nbsp; ' . esc_html($label) . '</td></tr></table>';
     }
 

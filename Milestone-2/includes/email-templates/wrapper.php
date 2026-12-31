@@ -5,22 +5,17 @@ if (!defined('ABSPATH')) {
 }
 if ($is_admin) {
     $footer_text = sprintf(__('%s · Automated Alert', 'bluebird-booking'), $brand['name']);
-} elseif (!$reply_to) {
-    $footer_text = __('Questions? Visit our website.', 'bluebird-booking');
-} elseif (isset($state) && $state === 'approved') {
-    $footer_text = __('Questions before arrival? Reply directly to this email.', 'bluebird-booking');
-} elseif (isset($state) && $state === 'rejected') {
-    $footer_text = __('Need help finding new dates? Reply directly to this email.', 'bluebird-booking');
+} elseif ($reply_to) {
+    $footer_text = __('Questions? Reply directly to this email', 'bluebird-booking');
 } else {
-    $footer_text = __('Questions? Reply directly to this email.', 'bluebird-booking');
+    $footer_text = __('Questions? Visit our website.', 'bluebird-booking');
 }
 $footer_url = $is_admin ? admin_url('admin.php?page=bbe-bookings') : $brand['url'];
 $footer_link = $is_admin ? __('WP Admin', 'bluebird-booking') : $brand['host'];
-$is_status_email = !$is_admin && isset($state) && in_array($state, array('approved', 'rejected', 'cancelled'), true);
-$content_padding = $is_status_email ? '42px 43px 44px' : '34px 40px 32px';
-$footer_padding = $is_status_email ? '24px 43px' : '19px 40px';
-$footer_font = $is_status_email ? '14px' : '12px';
-$footer_line = $is_status_email ? '20px' : '18px';
+$footer_font = $is_admin ? '12px' : '18px';
+$footer_line = $is_admin ? '18px' : '26px';
+$footer_weight = $is_admin ? 'normal' : 'bold';
+$footer_color = $is_admin ? '#55535f' : '#292b37';
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo esc_attr(str_replace('_', '-', get_locale())); ?>">
@@ -37,9 +32,7 @@ $footer_line = $is_status_email ? '20px' : '18px';
     .bbe-email-header { padding-top: 24px !important; padding-bottom: 24px !important; }
     .bbe-header-title { font-size: 19px !important; line-height: 23px !important; }
     .bbe-heading { font-size: 23px !important; line-height: 30px !important; }
-    .bbe-status-card-heading, .bbe-status-card-date { padding-left: 16px !important; padding-right: 16px !important; }
-    .bbe-check-in-time, .bbe-check-out-time { font-size: 14px !important; line-height: 20px !important; }
-    .bbe-status-card-strip { padding-left: 16px !important; padding-right: 16px !important; }
+    .bbe-stay-card-heading, .bbe-stay-card-date, .bbe-stay-card-strip { padding-left: 16px !important; padding-right: 16px !important; }
     .bbe-status-strip-label { width: 58% !important; }
     .bbe-status-strip-value { width: 42% !important; font-size: 16px !important; }
     .bbe-status-strip-approved .bbe-status-strip-label { width: 52% !important; }
@@ -89,14 +82,14 @@ $footer_line = $is_status_email ? '20px' : '18px';
             </table>
         </td>
     </tr>
-    <tr><td class="bbe-gutter" style="padding:<?php echo esc_attr($content_padding); ?>;">
+    <tr><td class="bbe-gutter" style="padding:34px 40px 32px;">
         <?php echo $content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in the templates. ?>
     </td></tr>
     <tr>
-        <td class="bbe-gutter" bgcolor="#f5f2f9" style="background-color:#f5f2f9;border-top:1px solid #d2cfda;padding:<?php echo esc_attr($footer_padding); ?>;">
+        <td class="bbe-gutter" bgcolor="#f5f2f9" style="background-color:#f5f2f9;border-top:1px solid #d2cfda;padding:19px 40px;">
             <table role="presentation" border="0" cellpadding="0" cellspacing="0" width="100%" style="width:100%;table-layout:fixed;"><tr>
-                <td class="bbe-footer-label" valign="top" width="70%" style="font-family:Arial,Helvetica,sans-serif;font-size:<?php echo esc_attr($footer_font); ?>;line-height:<?php echo esc_attr($footer_line); ?>;color:#55535f;padding-right:10px;"><?php echo esc_html($footer_text); ?></td>
-                <td class="bbe-footer-link" valign="top" align="right" width="30%" style="font-family:Arial,Helvetica,sans-serif;font-size:<?php echo esc_attr($footer_font); ?>;line-height:<?php echo esc_attr($footer_line); ?>;word-break:break-word;overflow-wrap:anywhere;"><a href="<?php echo esc_url($footer_url); ?>" style="color:<?php echo esc_attr($brand['header']); ?>;text-decoration:none;font-weight:bold;"><?php echo esc_html($footer_link); ?></a></td>
+                <td class="bbe-footer-label" valign="top" width="70%" style="font-family:Arial,Helvetica,sans-serif;font-size:<?php echo esc_attr($footer_font); ?>;line-height:<?php echo esc_attr($footer_line); ?>;font-weight:<?php echo esc_attr($footer_weight); ?>;color:<?php echo esc_attr($footer_color); ?>;padding-right:10px;"><?php echo esc_html($footer_text); ?></td>
+                <td class="bbe-footer-link" valign="top" align="right" width="30%" style="font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:18px;word-break:break-word;overflow-wrap:anywhere;"><a href="<?php echo esc_url($footer_url); ?>" style="color:<?php echo esc_attr($brand['header']); ?>;text-decoration:none;font-weight:bold;"><?php echo esc_html($footer_link); ?></a></td>
             </tr></table>
         </td>
     </tr>

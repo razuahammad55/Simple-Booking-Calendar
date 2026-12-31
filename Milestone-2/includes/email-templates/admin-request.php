@@ -59,7 +59,7 @@ $email_label = $first_name ? sprintf(__('Email %s', 'bluebird-booking'), $first_
         <?php if (!empty($booking->occasion) || !empty($booking->guest_notes)) : ?>
             <div style="border-top:1px solid #dedde2;margin-top:12px;padding-top:12px;color:#555660;font-size:13px;line-height:20px;overflow-wrap:anywhere;">
                 <?php if (!empty($booking->occasion)) : ?><div><strong style="color:#262833;"><?php esc_html_e('Occasion:', 'bluebird-booking'); ?></strong> <?php echo esc_html($booking->occasion); ?></div><?php endif; ?>
-                <?php if (!empty($booking->guest_notes)) : ?><div><?php echo $this->icon('note-blue', 15); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed icon helper. ?>&nbsp;&nbsp;<strong style="color:#262833;"><?php esc_html_e('Arrival notes:', 'bluebird-booking'); ?></strong> <?php echo nl2br(esc_html($booking->guest_notes)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped before line breaks. ?></div><?php endif; ?>
+                <?php if (!empty($booking->guest_notes)) : ?><div><?php echo $this->icon('note-blue', 15); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- fixed icon helper. ?>&nbsp;&nbsp;<strong style="color:#262833;"><?php esc_html_e('Special Requests/Questions:', 'bluebird-booking'); ?></strong> <?php echo nl2br(esc_html($booking->guest_notes)); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped before line breaks. ?></div><?php endif; ?>
             </div>
         <?php endif; ?>
     </td></tr>

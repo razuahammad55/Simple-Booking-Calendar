@@ -153,6 +153,13 @@ function bbe_email_check_background($html, $name) {
     bbe_email_check($outer && strtolower($outer->getAttribute('bgcolor')) === '#cfccd9' && strpos($outer->getAttribute('style'), 'background-color:#cfccd9') !== false, $name . ' outer email table has the same background for mail clients');
     bbe_email_check(stripos($html, '#1d1e22') === false, $name . ' has no old black background');
 }
+function bbe_email_check_footer($html, $name, $expected = 'Questions? Reply directly to this email') {
+    $xpath = bbe_email_xpath($html);
+    $footer = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-footer-label ")]')->item(0);
+    bbe_email_check($footer && trim($footer->textContent) === $expected, $name . ' uses the expected guest footer');
+    $style = $footer ? $footer->getAttribute('style') : '';
+    bbe_email_check(strpos($style, 'font-size:18px') !== false && strpos($style, 'font-weight:bold') !== false, $name . ' footer is prominently styled inline');
+}
 function bbe_email_check_icons($mail, $expected) {
     $doc = new DOMDocument();
     $doc->loadHTML('<?xml encoding="UTF-8">' . $mail['body'], LIBXML_NOERROR | LIBXML_NOWARNING);
@@ -262,17 +269,35 @@ try {
     }
     bbe_email_check_background($admin['body'], 'admin request');
     bbe_email_check_background($pending['body'], 'guest pending');
+    bbe_email_check_footer($pending['body'], 'guest pending');
+    bbe_email_check(strpos($admin['body'], 'Questions? Reply directly to this email') === false, 'admin footer is not replaced by the guest footer');
     bbe_email_check_icons($admin, array('bell-white', 'person-blue', 'people-blue', 'mail-blue', 'phone-blue', 'note-blue', 'arrow-white'));
     bbe_email_check_icons($pending, array('house-white', 'clock-blue', 'shield-blue'));
     bbe_email_check(empty($admin['reply_to']) && isset($pending['reply_to']['owner@example.test']), 'guest Reply-To targets owner while admin headers remain unchanged');
     bbe_email_check(strpos($admin['body'], 'Clara Vance') !== false && strpos($admin['body'], 'clara@example.test') !== false && strpos($admin['body'], '(555) 234-8910') !== false, 'admin receives guest contact details');
-    bbe_email_check(strpos($admin['body'], 'Arrival notes:') !== false && strpos($admin['body'], 'Anniversary &amp; roses') !== false && strpos($admin['body'], '<br') !== false, 'admin receives escaped multiline arrival notes');
+    bbe_email_check(strpos($admin['body'], 'Special Requests/Questions:') !== false && strpos($admin['body'], 'Arrival notes:') === false && strpos($admin['body'], 'Anniversary &amp; roses') !== false && strpos($admin['body'], '<br') !== false, 'admin receives escaped multiline special requests under the new label');
+    bbe_email_check(strpos($admin['body'], 'contact the guest directly to arrange payment, then approve or decline the request in WordPress.') !== false, 'admin instructions keep payment arrangements before approval');
     bbe_email_check(strpos($admin['body'], 'Action Required') !== false && strpos($admin['body'], 'Estimated total') !== false && strpos($admin['body'], '$901.50') !== false, 'admin request shows status and current-rate estimate');
     bbe_email_check(strpos($pending['body'], 'Pending Owner Approval') !== false && strpos($pending['body'], 'Thank you, Clara') !== false, 'guest request has pending badge and greeting');
     bbe_email_check(strpos($pending['body'], '2-night min') !== false && strpos($pending['body'], '$300.50') !== false && strpos($pending['body'], '$901.50') !== false && strpos($pending['body'], 'Current estimate') !== false, 'guest request shows actual minimum, rate and estimated total');
-    bbe_email_check(strpos($pending['body'], 'No payment is collected through the booking form') !== false && strpos($pending['body'], 'payment instructions with you directly') !== false, 'guest sees manual payment flow');
+    bbe_email_check(strpos($pending['body'], 'No payment is collected through the booking form') !== false && strpos($pending['body'], 'Paid in full') === false, 'pending request does not claim a payment was collected');
+    $pending_xpath = bbe_email_xpath($pending['body']);
+    $steps = $pending_xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " bbe-steps-card ")]//strong');
+    $expected_steps = array(
+        'Owner reaches out: Within 24 hours, the owner will contact you by email or phone to confirm availability and will approve or decline the booking.',
+        'Pay via CashApp or Venmo: Complete payment directly with the owner using the instructions they share within 24 hours to complete the booking.',
+        'Dates secured: Once payment is received, the owner will confirm receipt of payment and your booking will be complete.',
+    );
+    bbe_email_check($steps->length === count($expected_steps), 'request has three manual-payment steps');
+    foreach ($expected_steps as $index => $step) {
+        $actual = $steps->item($index) ? preg_replace('/\s+/u', ' ', trim($steps->item($index)->parentNode->textContent)) : '';
+        bbe_email_check($actual === $step, 'request has the specified payment step ' . ($index + 1));
+    }
+    $pending_in = $pending_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-check-in-time ")]');
+    $pending_out = $pending_xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " bbe-check-out-time ")]');
+    bbe_email_check($pending_in->length === 1 && trim($pending_in->item(0)->textContent) === 'From 3:00 PM' && strpos($pending_in->item(0)->parentNode->textContent, date_i18n('M j, Y', strtotime($start))) !== false, 'request shows check-in time below its date');
+    bbe_email_check($pending_out->length === 1 && trim($pending_out->item(0)->textContent) === 'By 11:00 AM' && strpos($pending_out->item(0)->parentNode->textContent, date_i18n('M j, Y', strtotime($end))) !== false, 'request shows check-out time below its date');
     bbe_email_check(strpos($pending['body'], 'Anniversary &amp; roses') === false && strpos($pending['body'], '(555) 234-8910') === false, 'guest notes and phone are not copied into the guest email');
-    bbe_email_check(strpos($pending['body'], 'Paid in full') === false && strpos($pending['body'], 'class="bbe-check-in-time"') === false && strpos($pending['body'], 'class="bbe-check-out-time"') === false, 'pending requests do not show payment confirmation or confirmed arrival instructions');
     $review = bbe_email_link($admin['body'], 'Review in WordPress');
     parse_str((string) wp_parse_url($review, PHP_URL_QUERY), $review_query);
     bbe_email_check(!empty($review_query['page']) && $review_query['page'] === 'bbe-bookings' && !empty($review_query['s']) && $review_query['s'] === $reference, 'review button opens filtered bookings list');
@@ -305,6 +330,7 @@ try {
     bbe_email_check(isset($approved['reply_to']['owner@example.test']) && strpos($approved['body'], 'Booking Approved') !== false && strpos($approved['body'], 'Your stay is confirmed, Clara') !== false, 'approval badge, greeting and reply address');
     bbe_email_check(strpos($approved['body'], '#ddf8e3') !== false && strpos($approved['body'], date_i18n('M j, Y', strtotime($start))) !== false, 'approval has green styling and actual dates');
     bbe_email_check_background($approved['body'], 'approved');
+    bbe_email_check_footer($approved['body'], 'approved');
     bbe_email_check_icons($approved, array('house-white', 'check-green'));
     bbe_email_check(strpos($approved['body'], 'Paid in full') === false && strpos($approved['body'], 'Payment has been received') === false && strpos($approved['body'], '$9,999') === false && strpos($approved['body'], '$901.50') === false, 'approval does not assert payment or a historical price');
     $approved_xpath = bbe_email_xpath($approved['body']);
@@ -338,6 +364,9 @@ try {
     $plugin->notifications->send_status_notification($id, 'approved');
     $custom_times = end($bbe_captured_mail)['body'];
     bbe_email_check(strpos($custom_times, 'From 4:30 PM') !== false && strpos($custom_times, 'By 10:15 AM') !== false && strpos($custom_times, 'From 3:00 PM') === false, 'approval uses the configured times instead of the defaults');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    $custom_pending = end($bbe_captured_mail)['body'];
+    bbe_email_check(strpos($custom_pending, 'From 4:30 PM') !== false && strpos($custom_pending, 'By 10:15 AM') !== false && strpos($custom_pending, 'From 3:00 PM') === false, 'guest request uses the same configured times');
     $partial_times = $time_settings;
     unset($partial_times['check_in_time'], $partial_times['check_out_time']);
     $saved_times = $plugin->settings->save_settings($partial_times);
@@ -353,17 +382,26 @@ try {
     $plugin->notifications->send_status_notification($id, 'approved');
     $one_time = end($bbe_captured_mail)['body'];
     bbe_email_check(strpos($one_time, 'class="bbe-check-in-time"') === false && strpos($one_time, 'By 10:15 AM') !== false, 'check-in time can be omitted without hiding check-out');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    $one_pending_time = end($bbe_captured_mail)['body'];
+    bbe_email_check(strpos($one_pending_time, 'class="bbe-check-in-time"') === false && strpos($one_pending_time, 'By 10:15 AM') !== false, 'pending request can omit check-in time independently');
     $time_settings['check_in_time'] = '16:30';
     $time_settings['check_out_time'] = '';
     $plugin->settings->save_settings($time_settings);
     $plugin->notifications->send_status_notification($id, 'approved');
     $one_time = end($bbe_captured_mail)['body'];
     bbe_email_check(strpos($one_time, 'From 4:30 PM') !== false && strpos($one_time, 'class="bbe-check-out-time"') === false, 'check-out time can be omitted without hiding check-in');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    $one_pending_time = end($bbe_captured_mail)['body'];
+    bbe_email_check(strpos($one_pending_time, 'From 4:30 PM') !== false && strpos($one_pending_time, 'class="bbe-check-out-time"') === false, 'pending request can omit check-out time independently');
     $time_settings['check_in_time'] = '';
     $saved_times = $plugin->settings->save_settings($time_settings);
     $plugin->notifications->send_status_notification($id, 'approved');
     $no_times = end($bbe_captured_mail)['body'];
     bbe_email_check($saved_times['check_in_time'] === '' && $saved_times['check_out_time'] === '' && strpos($no_times, 'class="bbe-check-in-time"') === false && strpos($no_times, 'class="bbe-check-out-time"') === false, 'blank times omit the corresponding instructions');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    $pending_no_times = end($bbe_captured_mail)['body'];
+    bbe_email_check(strpos($pending_no_times, 'class="bbe-check-in-time"') === false && strpos($pending_no_times, 'class="bbe-check-out-time"') === false, 'blank times also omit both instructions from the guest request');
     $time_settings['check_in_time'] = '00:00';
     $time_settings['check_out_time'] = '23:59';
     $plugin->settings->save_settings($time_settings);
@@ -372,6 +410,9 @@ try {
     $plugin->notifications->send_status_notification($id, 'approved');
     $edge_times = end($bbe_captured_mail)['body'];
     bbe_email_check(strpos($edge_times, 'From 12:00 AM') !== false && strpos($edge_times, 'By 11:59 PM') !== false, 'local wall times are not shifted by the site timezone');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    $pending_edge_times = end($bbe_captured_mail)['body'];
+    bbe_email_check(strpos($pending_edge_times, 'From 12:00 AM') !== false && strpos($pending_edge_times, 'By 11:59 PM') !== false, 'pending request also preserves local wall times');
     update_option('timezone_string', $previous_timezone);
     $corrupt_times = $time_settings;
     $corrupt_times['check_in_time'] = '<script>bad</script>';
@@ -380,6 +421,9 @@ try {
     $plugin->notifications->send_status_notification($id, 'approved');
     $corrupt_mail = end($bbe_captured_mail)['body'];
     bbe_email_check(strpos($corrupt_mail, 'class="bbe-check-in-time"') === false && strpos($corrupt_mail, 'class="bbe-check-out-time"') === false && strpos($corrupt_mail, '<script>') === false, 'malformed stored values are never rendered');
+    $plugin->notifications->send_guest_confirmation($booking, $property);
+    $pending_corrupt_mail = end($bbe_captured_mail)['body'];
+    bbe_email_check(strpos($pending_corrupt_mail, 'class="bbe-check-in-time"') === false && strpos($pending_corrupt_mail, 'class="bbe-check-out-time"') === false && strpos($pending_corrupt_mail, '<script>') === false, 'pending request also omits malformed stored times');
     update_option('bbe_settings', $settings);
 
     $second_start = gmdate('Y-m-d', strtotime($today . ' +40 days'));
@@ -395,6 +439,7 @@ try {
     bbe_email_check($declined['subject'] === 'Declined ' . $reference2 . ' | Sky & Blue Suite | Bluebird & Estate' && isset($declined['reply_to']['owner@example.test']), 'decline subject and reply address');
     bbe_email_check(strpos($declined['body'], 'Booking Declined') !== false && strpos($declined['body'], '#fceceb') !== false && strpos($declined['body'], 'Requested check-in') !== false, 'decline has red badge and requested dates');
     bbe_email_check_background($declined['body'], 'declined');
+    bbe_email_check_footer($declined['body'], 'declined');
     bbe_email_check_icons($declined, array('house-white', 'x-red', 'calendar-blue', 'arrow-white'));
     bbe_email_check(bbe_email_link($declined['body'], 'Browse Available Suites') === get_post_type_archive_link(BBE_POST_TYPE), 'decline button goes to the real suite archive');
     bbe_email_check(strpos($declined['body'], '$0.00 charged') === false && strpos($declined['body'], 'No payment was collected through the booking form.') !== false && strpos($declined['body'], '$9,999') === false, 'decline describes only what the form did, without inventing a payment or rate');
@@ -408,6 +453,7 @@ try {
     bbe_email_check($cancelled['subject'] === 'Cancelled ' . $reference . ' | Sky & Blue Suite | Bluebird & Estate' && strpos($cancelled['body'], 'Reservation Cancelled') !== false, 'cancelled subject and message remain distinct');
     bbe_email_check(isset($cancelled['reply_to']['owner@example.test']), 'cancelled email can be replied to');
     bbe_email_check_background($cancelled['body'], 'cancelled');
+    bbe_email_check_footer($cancelled['body'], 'cancelled');
     bbe_email_check(strpos($cancelled['body'], 'class="bbe-check-in-time"') === false && strpos($cancelled['body'], 'class="bbe-check-out-time"') === false, 'cancelled reservations do not show arrival instructions');
     bbe_email_check_icons($cancelled, array('house-white', 'x-red'));
     bbe_email_fixture('cancelled', $cancelled['body']);
@@ -488,17 +534,26 @@ try {
     $settings['admin_email'] = 'invalid-address';
     update_option('bbe_settings', $settings);
     $plugin->notifications->send_guest_confirmation($booking, $property);
-    bbe_email_check(isset(end($bbe_captured_mail)['reply_to']['admin@example.test']), 'invalid configured owner address falls back to WordPress admin');
+    $fallback_reply = end($bbe_captured_mail);
+    bbe_email_check(isset($fallback_reply['reply_to']['admin@example.test']), 'invalid configured owner address falls back to WordPress admin');
+    bbe_email_check_footer($fallback_reply['body'], 'fallback reply address');
     // WordPress sanitizes admin_email on update, so override it only within
     // this fixture to exercise a broken/missing fallback configuration.
     $invalid_admin = function () { return 'not-an-email'; };
     add_filter('pre_option_admin_email', $invalid_admin);
     $plugin->notifications->send_guest_confirmation($booking, $property);
     $no_reply = end($bbe_captured_mail);
-    bbe_email_check(empty($no_reply['reply_to']) && strpos($no_reply['body'], 'Questions? Visit our website.') !== false, 'no valid reply address uses an accurate footer');
-    $plugin->notifications->send_status_notification($id2, 'rejected');
-    $no_reply_declined = end($bbe_captured_mail);
-    bbe_email_check(empty($no_reply_declined['reply_to']) && strpos($no_reply_declined['body'], 'contact us for tailored suggestions') !== false && strpos($no_reply_declined['body'], 'reply to this email for tailored suggestions') === false, 'decline alternatives do not invite replies when no valid reply address exists');
+    bbe_email_check(empty($no_reply['reply_to']) && strpos($no_reply['body'], 'Reply directly to this email') === false, 'request does not invite a reply with no valid address');
+    bbe_email_check_footer($no_reply['body'], 'no-reply request', 'Questions? Visit our website.');
+    foreach (array('approved', 'rejected', 'cancelled') as $no_reply_status) {
+        $plugin->notifications->send_status_notification($id2, $no_reply_status);
+        $no_reply_mail = end($bbe_captured_mail);
+        bbe_email_check(empty($no_reply_mail['reply_to']) && strpos($no_reply_mail['body'], 'Reply directly to this email') === false, $no_reply_status . ' does not invite a reply with no valid address');
+        bbe_email_check_footer($no_reply_mail['body'], 'no-reply ' . $no_reply_status, 'Questions? Visit our website.');
+        if ($no_reply_status === 'rejected') {
+            bbe_email_check(strpos($no_reply_mail['body'], 'contact us for tailored suggestions') !== false && strpos($no_reply_mail['body'], 'reply to this email for tailored suggestions') === false, 'decline alternatives do not invite replies when no valid reply address exists');
+        }
+    }
     remove_filter('pre_option_admin_email', $invalid_admin);
     $settings['admin_email'] = 'owner@example.test';
     update_option('bbe_settings', $settings);
