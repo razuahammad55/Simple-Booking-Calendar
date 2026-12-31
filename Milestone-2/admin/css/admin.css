@@ -644,17 +644,43 @@
 /* -------------------------------------------------------------- pagination */
 
 .bbe-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
     margin-top: 16px;
 }
 
-.bbe-pagination .page-numbers {
+.bbe-pagination-count {
+    color: var(--bbe-ink-soft);
+    font-size: 13px;
+}
+
+.bbe-pagination ul.page-numbers {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.bbe-pagination ul.page-numbers li {
+    margin: 0;
+    padding: 0;
+}
+
+.bbe-pagination a.page-numbers,
+.bbe-pagination span.page-numbers {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 32px;
-    height: 32px;
-    padding: 0 8px;
-    margin-right: 4px;
+    box-sizing: border-box;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 9px;
     border: 1px solid var(--bbe-line);
     border-radius: 7px;
     background: #fff;
@@ -663,10 +689,20 @@
     font-size: 13px;
 }
 
-.bbe-pagination .page-numbers.current {
+.bbe-pagination a.page-numbers:hover {
+    border-color: var(--bbe-accent);
+    color: var(--bbe-accent);
+}
+
+.bbe-pagination span.page-numbers.current {
     background: var(--bbe-accent);
     border-color: var(--bbe-accent);
     color: #fff;
+}
+
+.bbe-pagination span.page-numbers.dots {
+    border-color: transparent;
+    background: transparent;
 }
 
 /* ------------------------------------------------------------------ modal */
