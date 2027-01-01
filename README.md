@@ -139,11 +139,11 @@ Calendar sync health* warns you when runs are overdue.
 | Task | Where |
 |---|---|
 | Review new requests | **Booking requests** (pending badge in the header) |
-| Approve / decline | Row buttons, or the details modal |
+| Approve / decline | **Bookings → View** in Milestone-2; row buttons or the details modal in the root plugin |
 | Add a phone booking | **Calendar → Create booking** |
 | Block dates | **Calendar → Block dates**, or click a day |
 | See what came from Airbnb | **Blocked Dates** — imported rows are tagged |
-| Check sync is healthy | **Sync & Settings** |
+| Check sync is healthy | **iCal Sync** in Milestone-2; **Sync & Settings** in the root plugin |
 | Remove test data | Suite editor → **Remove imported dates** |
 
 In Milestone-2, **Bookings** shows up to 25 requests per page, newest first by

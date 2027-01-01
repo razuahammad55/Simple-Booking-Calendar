@@ -209,8 +209,10 @@ function bbe_email_fixture($name, $html) {
 
 try {
     // Make the fallback address explicit instead of depending on the site's
-    // installation-time administrator email.
+    // installation-time administrator email. WordPress may notify the old
+    // address about this setup change; it is not a booking notification.
     update_option('admin_email', 'admin@example.test');
+    $bbe_captured_mail = array();
     $settings = (array) get_option('bbe_settings', array());
     $settings['admin_email'] = 'owner@example.test';
     $settings['business_name'] = 'Bluebird & Estate';

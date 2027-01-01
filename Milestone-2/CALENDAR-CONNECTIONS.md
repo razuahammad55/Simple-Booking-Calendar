@@ -33,6 +33,10 @@ On the admin Calendar, **Blocked dates** lists only manually created blocks;
 filter by suite and remove them there. Imported source names are shown on the
 calendar and are managed through **iCal Sync** or the suite's connections.
 The Suites list counts configured import URLs, including paused connections.
+The shared admin header shows **iCal configured** when any non-trashed suite
+has an import URL, even if it is paused, and **No sync** when none does. This
+indicator describes configuration only: it does not prove a feed is active or
+has ever synced successfully. Open **iCal Sync** to inspect each feed's result.
 
 The live export is generated on each request from pending and approved website
 bookings and manually blocked dates. When same-day turnover is disabled, it

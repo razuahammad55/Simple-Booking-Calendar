@@ -13,6 +13,7 @@ if (!defined('ABSPATH')) {
 
 ?>
 <div class="wrap bbe-wrap">
+    <?php $this->plugin->admin->render_header('bbe-settings'); ?>
     <div class="bbe-page-head">
         <div>
             <h1><?php esc_html_e('Settings', 'bluebird-booking'); ?></h1>

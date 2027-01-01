@@ -70,6 +70,92 @@ class BBE_Admin {
     }
 
     /**
+     * Whether any non-trashed suite has an import URL, including paused feeds.
+     * This is configuration only; it is not evidence of a successful sync.
+     *
+     * The 1.5.5 metadata is considered only until that suite is migrated (or
+     * its old connection is explicitly finished), so an old URL left behind
+     * after a disconnect cannot make the indicator look configured again.
+     */
+    private function has_configured_import() {
+        $statuses = array_values(array_diff(get_post_stati(), array('trash', 'auto-draft')));
+        $suite_ids = get_posts(array(
+            'post_type'              => BBE_POST_TYPE,
+            'post_status'            => $statuses,
+            'numberposts'            => -1,
+            'fields'                 => 'ids',
+            'update_post_term_cache' => false,
+            'meta_query'             => array(
+                'relation' => 'OR',
+                array('key' => BBE_CPT::META_FEEDS, 'compare' => 'EXISTS'),
+                array('key' => '_bbe_calendar_airbnb', 'compare' => 'EXISTS'),
+                array('key' => '_bbe_calendar_vrbo', 'compare' => 'EXISTS'),
+            ),
+        ));
+        if (!$suite_ids) {
+            return false;
+        }
+
+        // Prime in one query rather than reading each suite's metadata in turn.
+        update_meta_cache('post', $suite_ids);
+        foreach ($suite_ids as $post_id) {
+            foreach ($this->plugin->cpt->get_feeds($post_id) as $feed) {
+                if (is_array($feed) && isset($feed['url']) && is_string($feed['url']) && trim($feed['url']) !== '') {
+                    return true;
+                }
+            }
+            if (get_post_meta($post_id, '_bbe_ical_migrated_155', true) === '1') {
+                continue;
+            }
+            $done = get_post_meta($post_id, BBE_Ical_Sync::LEGACY_DONE, true);
+            $done = is_array($done) ? $done : array();
+            foreach (array('airbnb', 'vrbo') as $provider) {
+                $legacy = get_post_meta($post_id, '_bbe_calendar_' . $provider, true);
+                if (empty($done[$provider]) && is_array($legacy) && isset($legacy['url']) && is_string($legacy['url']) && trim($legacy['url']) !== '') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Render the shared header and page navigation on the four admin pages. */
+    public function render_header($active_page) {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+
+        $accent = $this->plugin->settings->get('brand_accent', '#2c3b91');
+        $accent = is_string($accent) ? sanitize_hex_color($accent) : '';
+        $accent = $accent ? strtolower($accent) : '#2c3b91';
+        $hex = ltrim($accent, '#');
+        if (strlen($hex) === 3) {
+            $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+        }
+        $channels = array(hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
+        // Darken custom colors so white labels remain legible, even for a
+        // very light saved accent. The default matches the navy mockup.
+        $scale = min(0.75, 100 / max(1, $channels[0], $channels[1], $channels[2]));
+        $to = array_map(function ($channel) use ($scale) { return (int) round($channel * $scale); }, $channels);
+        $from = array_map(function ($channel) { return (int) round($channel * 0.68); }, $to);
+        $gradient_from = $accent === '#2c3b91' ? '#102276' : sprintf('#%02x%02x%02x', $from[0], $from[1], $from[2]);
+        $gradient_to = $accent === '#2c3b91' ? '#2c3b91' : sprintf('#%02x%02x%02x', $to[0], $to[1], $to[2]);
+
+        $plugin_data = get_file_data(BBE_PLUGIN_FILE, array('description' => 'Description'), 'plugin');
+        $description = translate($plugin_data['description'], 'bluebird-booking');
+        $has_import = $this->has_configured_import();
+        $pending_count = $this->plugin->db->count_pending_bookings();
+        $tabs = array(
+            'bbe-bookings'      => __('Bookings', 'bluebird-booking'),
+            'bbe-calendar'      => __('Calendar', 'bluebird-booking'),
+            'bbe-calendar-sync' => __('iCal Sync', 'bluebird-booking'),
+            'bbe-settings'      => __('Settings', 'bluebird-booking'),
+        );
+
+        include BBE_PLUGIN_DIR . 'admin/views/partials/admin-header.php';
+    }
+
+    /**
      * Keep the visible Bluebird menus together immediately after Pages.
      *
      * Other menu items retain their relative order, and missing items are not
