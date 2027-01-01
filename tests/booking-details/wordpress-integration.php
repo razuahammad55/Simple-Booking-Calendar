@@ -180,11 +180,14 @@ try {
 
     $_GET = array('s' => $marker);
     ob_start(); $plugin->admin->render_bookings_page(); $page = ob_get_clean();
-    bbed_check(bbed_class_count($page, 'bbe-btn-view') === 3 && bbed_class_count($page, 'bbe-btn-approve') === 0 && bbed_class_count($page, 'bbe-btn-delete') === 0, 'booking rows expose only View, not the status and delete controls');
-    bbed_check(strpos($page, '203.0.113.44') === false && strpos($page, $saved->submission_device) === false, 'list HTML does not expose submission metadata before authorized View');
+    bbed_check(bbed_class_count($page, 'bbe-btn-view') === 3 && bbed_class_count($page, 'bbe-btn-approve') === 0 && bbed_class_count($page, 'bbe-btn-delete') === 0, 'booking rows expose only Booking Details, not status and delete controls');
+    bbed_check(substr_count($page, '>Booking Details</button>') === 3 && strpos($page, 'post-new.php?post_type=') === false, 'rows have the requested action label and no duplicate suite button');
+    bbed_check(strpos($page, '203.0.113.44') === false && strpos($page, $saved->submission_device) === false, 'list HTML does not expose submission metadata before authorized details');
     $detail = bbed_admin_ajax('ajax_get_booking_details', array('booking_id' => $guest_id));
     bbed_check(!empty($detail['success']) && strpos($detail['data']['html'], '203.0.113.44') !== false && strpos($detail['data']['html'], 'Desktop · Chrome 131 · Windows') !== false, 'authorized details show real submission information');
     $html = $detail['data']['html'];
+    bbed_check(strpos($html, '<details class="bbe-submission">') !== false, 'device and IP details start collapsed');
+    bbed_check(bbed_class_count($html, 'bbe-delete-icon') === 1 && strpos($html, 'Delete booking') !== false, 'delete action includes a labeled cross icon');
     foreach (array('bbe-details-stay', 'bbe-details-price', 'bbe-details-table', 'bbe-details-notes', 'bbe-submission', 'bbe-email-guest', 'bbe-btn-approve', 'bbe-btn-reject', 'bbe-btn-delete') as $class) {
         bbed_check(bbed_class_count($html, $class) === 1, 'detail includes ' . $class);
     }

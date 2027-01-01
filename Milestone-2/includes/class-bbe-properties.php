@@ -81,9 +81,7 @@ class BBE_Properties {
         );
         $formats = array('%d', '%s', '%s', '%d');
 
-        // Sites upgraded from 1.5.1 still have its UNIQUE token column.
-        // Supplying a token avoids duplicate empty values for new suites;
-        // fresh 1.5.4/1.5.5 tables do not need an extra column.
+        // Older tables may require a unique token for every suite.
         $wpdb->get_results("SELECT * FROM {$this->table} LIMIT 0");
         $columns = (array) $wpdb->get_col_info('name');
         if (in_array('token', $columns, true)) {
@@ -154,7 +152,7 @@ class BBE_Properties {
         );
     }
 
-    /** Find the suite for a private 1.5.1-style export token. */
+    /** Find the suite for a private export token. */
     public function get_by_token($token) {
         global $wpdb;
 
@@ -176,8 +174,7 @@ class BBE_Properties {
     }
 
     /**
-     * Keep a 1.5.1 property-table token if present, otherwise keep the 1.5.5
-     * token, and only generate a new one for a suite without either.
+     * Preserve an existing export token; generate one only when needed.
      */
     public function ensure_export_token($property) {
         if (!is_object($property) || empty($property->post_id)) {
@@ -209,7 +206,7 @@ class BBE_Properties {
         }
     }
 
-    /** New path form shown after publication; old 1.5.5 links remain valid. */
+    /** Return the published suite's export URL. */
     public function get_export_url($property) {
         if (!is_object($property) || get_post_status($property->post_id) !== 'publish') {
             return '';
@@ -218,7 +215,7 @@ class BBE_Properties {
         return $token !== '' ? home_url('/' . self::EXPORT_PATH . '/' . $token . '.ics') : '';
     }
 
-    /** Invalidate the current path and the old 1.5.5 query-string link. */
+    /** Invalidate the current and previously shared export URLs. */
     public function regenerate_token($property) {
         if (!is_object($property) || empty($property->post_id)) {
             return false;

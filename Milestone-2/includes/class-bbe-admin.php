@@ -69,15 +69,21 @@ class BBE_Admin {
         add_submenu_page('bbe-bookings', __('Settings', 'bluebird-booking'), __('Settings', 'bluebird-booking'), 'manage_options', 'bbe-settings', array($this->plugin->settings, 'render_settings_page'));
     }
 
-    /**
-     * Whether any non-trashed suite has an import URL, including paused feeds.
-     * This is configuration only; it is not evidence of a successful sync.
-     *
-     * The 1.5.5 metadata is considered only until that suite is migrated (or
-     * its old connection is explicitly finished), so an old URL left behind
-     * after a disconnect cannot make the indicator look configured again.
-     */
-    private function has_configured_import() {
+    /** Return the latest successful import time only when it belongs to this URL. */
+    private function import_success_time($state, $url, $hash_key, $now) {
+        if (!is_array($state) || empty($state['last_success']) || !is_numeric($state['last_success'])
+            || empty($state[$hash_key]) || !is_string($state[$hash_key])
+            || !hash_equals($state[$hash_key], hash('sha256', $url))) {
+            return 0;
+        }
+        $timestamp = (int) $state['last_success'];
+        return $timestamp > 0 && $timestamp <= $now ? $timestamp : 0;
+    }
+
+    /** Summarize configured imports and the most recent verified successful sync. */
+    private function header_import_status() {
+        $status = array('configured' => false, 'last_success' => 0);
+        $now = time();
         $statuses = array_values(array_diff(get_post_stati(), array('trash', 'auto-draft')));
         $suite_ids = get_posts(array(
             'post_type'              => BBE_POST_TYPE,
@@ -93,15 +99,22 @@ class BBE_Admin {
             ),
         ));
         if (!$suite_ids) {
-            return false;
+            return $status;
         }
 
-        // Prime in one query rather than reading each suite's metadata in turn.
+        // Load suite metadata together before checking each connection.
         update_meta_cache('post', $suite_ids);
         foreach ($suite_ids as $post_id) {
+            $states = $this->plugin->cpt->get_feed_state($post_id);
             foreach ($this->plugin->cpt->get_feeds($post_id) as $feed) {
-                if (is_array($feed) && isset($feed['url']) && is_string($feed['url']) && trim($feed['url']) !== '') {
-                    return true;
+                if (!is_array($feed) || !isset($feed['url']) || !is_string($feed['url']) || trim($feed['url']) === '') {
+                    continue;
+                }
+                $status['configured'] = true;
+                $id = isset($feed['id']) && is_scalar($feed['id']) ? (string) $feed['id'] : '';
+                if ($id !== '' && isset($states[$id])) {
+                    $success = $this->import_success_time($states[$id], $feed['url'], 'source_url_hash', $now);
+                    $status['last_success'] = max($status['last_success'], $success);
                 }
             }
             if (get_post_meta($post_id, '_bbe_ical_migrated_155', true) === '1') {
@@ -112,19 +125,17 @@ class BBE_Admin {
             foreach (array('airbnb', 'vrbo') as $provider) {
                 $legacy = get_post_meta($post_id, '_bbe_calendar_' . $provider, true);
                 if (empty($done[$provider]) && is_array($legacy) && isset($legacy['url']) && is_string($legacy['url']) && trim($legacy['url']) !== '') {
-                    return true;
+                    $status['configured'] = true;
+                    $success = $this->import_success_time($legacy, $legacy['url'], 'snapshot_hash', $now);
+                    $status['last_success'] = max($status['last_success'], $success);
                 }
             }
         }
-        return false;
+        return $status;
     }
 
-    /** Render the shared header and page navigation on the four admin pages. */
-    public function render_header($active_page) {
-        if (!current_user_can('manage_options')) {
-            return;
-        }
-
+    /** Build readable header and action colors from the configured accent. */
+    private function brand_palette() {
         $accent = $this->plugin->settings->get('brand_accent', '#2c3b91');
         $accent = is_string($accent) ? sanitize_hex_color($accent) : '';
         $accent = $accent ? strtolower($accent) : '#2c3b91';
@@ -133,17 +144,48 @@ class BBE_Admin {
             $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
         }
         $channels = array(hexdec(substr($hex, 0, 2)), hexdec(substr($hex, 2, 2)), hexdec(substr($hex, 4, 2)));
-        // Darken custom colors so white labels remain legible, even for a
-        // very light saved accent. The default matches the navy mockup.
+        // Darken the accent so white header text remains legible.
         $scale = min(0.75, 100 / max(1, $channels[0], $channels[1], $channels[2]));
         $to = array_map(function ($channel) use ($scale) { return (int) round($channel * $scale); }, $channels);
         $from = array_map(function ($channel) { return (int) round($channel * 0.68); }, $to);
-        $gradient_from = $accent === '#2c3b91' ? '#102276' : sprintf('#%02x%02x%02x', $from[0], $from[1], $from[2]);
-        $gradient_to = $accent === '#2c3b91' ? '#2c3b91' : sprintf('#%02x%02x%02x', $to[0], $to[1], $to[2]);
+        $lighten = function ($weight) use ($channels) {
+            $values = array_map(function ($channel) use ($weight) { return (int) round(255 - (255 - $channel) * $weight); }, $channels);
+            return sprintf('#%02x%02x%02x', $values[0], $values[1], $values[2]);
+        };
+        return array(
+            'header_from'   => $accent === '#2c3b91' ? '#102276' : sprintf('#%02x%02x%02x', $from[0], $from[1], $from[2]),
+            'header_to'     => $accent === '#2c3b91' ? '#2c3b91' : sprintf('#%02x%02x%02x', $to[0], $to[1], $to[2]),
+            'action_ink'    => sprintf('#%02x%02x%02x', $to[0], $to[1], $to[2]),
+            'action_bg'     => $lighten(0.08),
+            'action_hover'  => $lighten(0.15),
+            'action_border' => $lighten(0.20),
+        );
+    }
 
+    /** Render the shared header and page navigation on the four admin pages. */
+    public function render_header($active_page) {
+        if (!current_user_can('manage_options')) {
+            return;
+        }
+
+        $palette = $this->brand_palette();
+        $gradient_from = $palette['header_from'];
+        $gradient_to = $palette['header_to'];
         $plugin_data = get_file_data(BBE_PLUGIN_FILE, array('description' => 'Description'), 'plugin');
         $description = translate($plugin_data['description'], 'bluebird-booking');
-        $has_import = $this->has_configured_import();
+        $sync = $this->header_import_status();
+        $has_import = $sync['configured'];
+        $sync_age = $sync['last_success'] ? max(0, time() - $sync['last_success']) : null;
+        if (!$has_import) {
+            $sync_label = __('No sync', 'bluebird-booking');
+        } elseif ($sync_age === null) {
+            $sync_label = __('Not synced yet', 'bluebird-booking');
+        } elseif ($sync_age < MINUTE_IN_SECONDS) {
+            $sync_label = __('Last synced just now', 'bluebird-booking');
+        } else {
+            /* translators: %s: elapsed time since the most recent successful calendar import. */
+            $sync_label = sprintf(__('Last synced %s ago', 'bluebird-booking'), human_time_diff($sync['last_success'], time()));
+        }
         $pending_count = $this->plugin->db->count_pending_bookings();
         $tabs = array(
             'bbe-bookings'      => __('Bookings', 'bluebird-booking'),
@@ -289,7 +331,13 @@ class BBE_Admin {
         $js_file  = BBE_PLUGIN_DIR . 'admin/js/admin.js';
 
         wp_enqueue_style('bbe-admin', BBE_PLUGIN_URL . 'admin/css/admin.css', array(), BBE_VERSION . '.' . (file_exists($css_file) ? filemtime($css_file) : 0));
-        wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery'), BBE_VERSION . '.' . (file_exists($js_file) ? filemtime($js_file) : 0), true);
+        $palette = $this->brand_palette();
+        wp_add_inline_style('bbe-admin', sprintf(
+            '.bbe-wrap{--bbe-action-ink:%1$s;--bbe-action-bg:%2$s;--bbe-action-hover:%3$s;--bbe-action-border:%4$s}',
+            $palette['action_ink'], $palette['action_bg'], $palette['action_hover'], $palette['action_border']
+        ));
+        wp_enqueue_script('bbe-admin', BBE_PLUGIN_URL . 'admin/js/admin.js', array('jquery', 'wp-i18n'), BBE_VERSION . '.' . (file_exists($js_file) ? filemtime($js_file) : 0), true);
+        wp_set_script_translations('bbe-admin', 'bluebird-booking', BBE_PLUGIN_DIR . 'languages');
         wp_enqueue_style('wp-color-picker');
 
         // The Suite Details gallery uses the WordPress media modal.
@@ -316,6 +364,9 @@ class BBE_Admin {
                 'copyFailed'      => __('Select and copy the URL manually.', 'bluebird-booking'),
                 'syncProgress'    => __('Syncing calendars: %1$d of %2$d', 'bluebird-booking'),
                 'syncComplete'    => __('Finished: %1$d synchronized, %2$d failed.', 'bluebird-booking'),
+                'syncJustNow'     => __('Last synced just now', 'bluebird-booking'),
+                /* translators: %s: localized relative time, such as "2 hours ago". */
+                'syncRelative'    => __('Last synced %s', 'bluebird-booking'),
                 'noFeeds'         => __('No active calendars are connected.', 'bluebird-booking'),
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
                 'bookingDetails'  => __('Booking details', 'bluebird-booking'),
@@ -417,8 +468,7 @@ class BBE_Admin {
             $sources[] = array('start' => $block->start_date, 'end' => $block->end_date, 'label' => $name);
         }
 
-        // 1.5.5 snapshots remain authoritative until their first successful
-        // replacement. Label their real event ranges, not unknown-date holds.
+        // Label retained event ranges, not unknown-date holds.
         $done = get_post_meta($property->post_id, BBE_Ical_Sync::LEGACY_DONE, true);
         $done = is_array($done) ? $done : array();
         foreach (array('airbnb' => 'Airbnb', 'vrbo' => 'Vrbo') as $provider => $name) {
@@ -758,7 +808,7 @@ class BBE_Admin {
         )));
     }
 
-    /** Rotate both the current path URL and any 1.5.5 legacy URL. */
+    /** Rotate the current and previously shared export URLs. */
     public function ajax_rotate_token() {
         $this->ajax_guard();
         $property_id = isset($_POST['property']) ? (int) $_POST['property'] : 0;

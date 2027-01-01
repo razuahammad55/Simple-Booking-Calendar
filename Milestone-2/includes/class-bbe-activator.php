@@ -70,8 +70,7 @@ class BBE_Activator {
         ) $charset_collate;";
 
         // -----------------------------------------------------------------
-        // The original 1.5.1 schema identifies imported blocks by source and
-        // UID. dbDelta adds these columns without replacing existing rows.
+        // dbDelta adds import identifiers without replacing existing rows.
         // -----------------------------------------------------------------
         $table_blocked = $wpdb->prefix . $p . 'blocked_dates';
         $sql_blocked = "CREATE TABLE $table_blocked (

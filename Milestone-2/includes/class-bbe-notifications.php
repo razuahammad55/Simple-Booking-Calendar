@@ -98,8 +98,7 @@ class BBE_Notifications {
         $largest = max(1, $red, $green, $blue);
         $scale = min(0.75, 110 / $largest);
         $header = sprintf('#%02x%02x%02x', (int) round($red * $scale), (int) round($green * $scale), (int) round($blue * $scale));
-        // Match the original navy email mockups for the default brand while
-        // retaining a readable, darker header for custom brand colors.
+        // Keep email headers readable for both default and custom brand colors.
         if (strtolower($accent) === '#2c3b91') {
             $header = '#102276';
         }
@@ -269,7 +268,7 @@ class BBE_Notifications {
         }
     }
 
-    /** Compact mockup-style status badge; the text does not rely on its icon. */
+    /** Render a compact status badge with a text label. */
     private function badge($label, $tone = 'pending') {
         $colors = array(
             'action'   => array('#f4f2f8', '#102276', '#cccbd8', ''),

@@ -18,7 +18,7 @@ class BBE_Deactivator {
         // Keep all saved connections and imported dates; stop scheduled work.
         wp_unschedule_hook('bbe_ical_sync_event');
         wp_unschedule_hook('bbe_ical_catch_up');
-        // Also remove events left by an earlier 1.5.5 installation.
+        // Stop scheduled events from older installations as well.
         wp_unschedule_hook('bbe_calendar_sync_one');
         wp_unschedule_hook('bbe_calendar_schedule_repair');
         flush_rewrite_rules();

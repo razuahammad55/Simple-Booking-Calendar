@@ -78,8 +78,9 @@ async function assertHeader(page, slug, label, configured = true) {
     check(currentColors.foreground === 'rgb(255, 255, 255)' && currentColors.background !== 'rgba(0, 0, 0, 0)', label + ' visibly highlights its active link');
     const badge = header.locator('.bbe-admin-sync');
     check(await badge.evaluate((element, expected) => element.classList.contains(expected ? 'is-configured' : 'is-empty'), configured), label + ' shows the correct sync class');
-    check((await badge.innerText()).trim() === (configured ? 'iCal configured' : 'No sync'), label + ' uses truthful sync wording');
-    check((await badge.getAttribute('aria-label')).includes(configured ? 'does not indicate' : 'no suite import URL'), label + ' explains the sync state accessibly');
+    check((await badge.locator('.bbe-admin-sync-text').innerText()).trim() === (configured ? 'Not synced yet' : 'No sync'), label + ' uses truthful sync wording');
+    check(await badge.evaluate(element => element.tagName === 'SPAN' && element.getAttribute('role') === 'status' && !element.closest('a, button')), label + ' presents sync as a noninteractive status');
+    check((await badge.getAttribute('title')).includes(configured ? 'may be paused or need attention' : 'No calendar import'), label + ' explains the sync state accessibly');
     check(await badge.locator('.bbe-admin-sync-dot').evaluate((dot, expected) => getComputedStyle(dot).backgroundColor === (expected ? 'rgb(143, 224, 176)' : 'rgb(187, 193, 206)'), configured), label + ' uses a green or gray dot');
     check((await nav.locator('.bbe-admin-nav-count').innerText()).trim() === String(state.pending_count), label + ' shows the global pending count');
     check((await nav.locator('a').first().textContent()).includes('awaiting review'), label + ' gives the pending count a screen-reader meaning');
@@ -104,6 +105,7 @@ async function assertLayout(page, width) {
             }),
             navScroll: nav.scrollWidth, navWidth: nav.clientWidth,
             headerScroll: header.scrollWidth, headerWidth: header.clientWidth,
+            brandFont: parseFloat(getComputedStyle(header.querySelector('.bbe-admin-brand-name')).fontSize),
             columns: getComputedStyle(nav).gridTemplateColumns.split(' ').length,
         };
     });
@@ -117,6 +119,10 @@ async function assertLayout(page, width) {
     check(data.links.every(link => link.height >= 44), width + 'px navigation targets are at least 44px tall');
     check(data.labels.every(label => label.height <= label.lineHeight * 1.1), width + 'px English navigation labels do not break across lines: ' + JSON.stringify(data.labels));
     check(data.columns === (width <= 680 ? 2 : 4), width + 'px uses the intended responsive navigation layout');
+    if (width === 1440) {
+        check(data.header.height <= 96 && data.nav.height <= 58 && data.brandFont === 30, 'desktop header and navigation are compact with a 30px brand name');
+    }
+    if (width === 320) check(data.brandFont <= 26, 'the brand name scales down on small screens');
 }
 
 (async () => {
@@ -177,13 +183,27 @@ async function assertLayout(page, width) {
     await nav.locator('a').first().focus();
     await page.keyboard.press('Tab');
     check(await nav.locator('a').nth(1).evaluate(element => element === document.activeElement), 'Tab moves between navigation links');
-    check(await nav.locator('a').nth(1).evaluate(element => getComputedStyle(element).outlineStyle !== 'none'), 'keyboard focus is visible');
+    check(await nav.locator('a').nth(1).evaluate(element => {
+        const style = getComputedStyle(element);
+        return style.borderRadius !== '0px' && (style.outlineStyle !== 'none' || style.boxShadow !== 'none');
+    }), 'keyboard focus remains visible and rounded');
     await Promise.all([
         page.waitForURL(url => url.searchParams.get('page') === 'bbe-calendar', { timeout: 45000 }),
         page.keyboard.press('Enter'),
     ]);
     await page.waitForLoadState('load');
     check(await nav.locator('a[aria-current="page"]').evaluate(element => element.textContent.includes('Calendar')), 'Enter follows a focused navigation link');
+    const currentTab = nav.locator('a[aria-current="page"]');
+    await currentTab.evaluate(element => element.addEventListener('click', event => event.preventDefault(), { once: true }));
+    await currentTab.click();
+    check(await currentTab.evaluate(element => {
+        const style = getComputedStyle(element);
+        return parseFloat(style.borderRadius) >= 20 && style.outlineStyle === 'none' && style.boxShadow === 'none';
+    }), 'pointer focus leaves the active tab rounded without a square border');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await currentTab.focus();
+    check(await currentTab.evaluate(element => getComputedStyle(element).outlineStyle !== 'none'), 'keyboard focus remains visible in forced-colors mode');
+    await page.emulateMedia({ forcedColors: 'none' });
 
     // Existing page controls still work beneath the new shared chrome.
     check(await page.locator('#bbe-block-trigger').count() === 1 && await page.locator('#bbe-cal-wrap').count() === 1, 'calendar and block controls remain present');
@@ -198,10 +218,17 @@ async function assertLayout(page, width) {
     check(await page.locator('form.bbe-settings-form input[name="check_in_time"]').count() === 1 && await page.locator('input[name="brand_accent"]').count() === 1, 'settings controls remain available');
     await go(page, adminUrl('bbe-bookings'));
     check(await page.locator('.bbe-booking-row').count() === 3, 'bookings are still displayed');
-    check(await page.locator('.bbe-actions-cell').evaluateAll(cells => cells.every(cell => cell.querySelectorAll('button').length === 1 && cell.textContent.trim() === 'View')), 'booking actions still contain only View');
+    check(await page.locator('.bbe-page-head .bbe-head-actions a').count() === 1 && (await page.locator('.bbe-page-head .bbe-head-actions').innerText()).includes('Open calendar'), 'duplicate Manage Suites button is removed without removing Open calendar');
+    check(await page.locator('.bbe-actions-cell').evaluateAll(cells => cells.every(cell => cell.querySelectorAll('button').length === 1 && cell.textContent.trim() === 'Booking Details')), 'booking actions contain only Booking Details');
+    check(await page.locator('.bbe-btn-view').first().evaluate(button => {
+        const bg = getComputedStyle(button).backgroundColor.match(/\d+/g).map(Number);
+        return bg.length >= 3 && bg.slice(0, 3).every(channel => channel >= 220) && bg.slice(0, 3).some(channel => channel < 255);
+    }), 'Booking Details has a very light brand-colored background');
     await page.locator(`.bbe-booking-row[data-id="${state.booking_ids[0]}"] .bbe-btn-view`).click();
     await page.locator('#bbe-booking-modal-title').filter({ hasText: 'Header Fixture Guest' }).waitFor({ state: 'visible', timeout: 45000 });
     check((await page.locator('#bbe-booking-modal-title').innerText()).includes('Header Fixture Guest'), 'booking details still load in the modal');
+    check(await page.locator('.bbe-submission').evaluate(element => !element.open), 'Device & IP is collapsed by default');
+    check(await page.locator('.bbe-btn-delete .bbe-delete-icon').count() === 1, 'delete action includes a cross icon');
     await page.keyboard.press('Escape');
     check(await page.locator('#bbe-modal').isHidden(), 'booking modal still closes with Escape');
 
@@ -250,6 +277,77 @@ async function assertLayout(page, width) {
     check(editorPosts.length === 2, 'WordPress accepted the new paused connection');
     await go(page, adminUrl('bbe-calendar'));
     await assertHeader(page, 'bbe-calendar', 'Calendar after reconnect', true);
+
+    // Simulate sync responses to check the live label without external traffic.
+    await page.addInitScript(() => {
+        const realNow = Date.now.bind(Date);
+        window.__bbeClockOffset = 0;
+        Date.now = () => realNow() + window.__bbeClockOffset;
+        const originalInterval = window.setInterval;
+        window.setInterval = (callback, delay, ...args) => {
+            if (callback && callback.name === 'updateHeaderSyncLabel') window.__bbeSyncTick = callback;
+            return originalInterval(callback, delay, ...args);
+        };
+    });
+    await go(page, adminUrl('bbe-calendar-sync'));
+    await page.locator('.bbe-feed-line').first().evaluate(element => element.classList.add('bbe-sync-job'));
+    let simulateSuccess = false;
+    await page.route('**/wp-admin/admin-ajax.php', async route => {
+        const action = new URLSearchParams(route.request().postData() || '').get('action');
+        if (action !== 'bbe_ical_sync_feed') return route.fallback();
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: simulateSuccess, data: { message: simulateSuccess ? 'Synced' : 'Failed' } }) });
+    });
+    await page.locator('#bbe-sync-all').click();
+    await page.locator('#bbe-sync-all-result').filter({ hasText: '1 failed' }).waitFor();
+    check((await page.locator('.bbe-admin-sync-text').innerText()).trim() === 'Not synced yet', 'a failed sync does not update the header time');
+    simulateSuccess = true;
+    await page.locator('#bbe-sync-all').click();
+    await page.locator('#bbe-sync-all-result').filter({ hasText: '1 synchronized' }).waitFor();
+    check((await page.locator('.bbe-admin-sync-text').innerText()).trim() === 'Last synced just now', 'a successful sync updates the header immediately');
+    await page.evaluate(() => { window.__bbeClockOffset = 125000; window.__bbeSyncTick(); });
+    check((await page.locator('.bbe-admin-sync-text').innerText()).includes('2 minutes ago'), 'the elapsed sync label advances while the page remains open');
+    simulateSuccess = false;
+    await page.locator('#bbe-sync-all').click();
+    await page.locator('#bbe-sync-all-result').filter({ hasText: '1 failed' }).waitFor();
+    check((await page.locator('.bbe-admin-sync-text').innerText()).includes('2 minutes ago'), 'a later failed sync does not reset the last successful age');
+    simulateSuccess = true;
+
+    // Older browsers without RelativeTimeFormat must not remain at "just now".
+    await page.addInitScript(() => { Intl.RelativeTimeFormat = undefined; });
+    await go(page, adminUrl('bbe-calendar-sync'));
+    check(await page.evaluate(() => typeof Intl.RelativeTimeFormat === 'undefined'), 'relative-time fallback is exercised without browser support');
+    await page.locator('.bbe-feed-line').first().evaluate(element => element.classList.add('bbe-sync-job'));
+    await page.locator('#bbe-sync-all').click();
+    await page.locator('#bbe-sync-all-result').filter({ hasText: '1 synchronized' }).waitFor();
+    const fallbackAges = [
+        [60000, '1 minute ago'], [125000, '2 minutes ago'],
+        [3600000, '1 hour ago'], [7200000, '2 hours ago'],
+        [86400000, '1 day ago'], [2 * 86400000, '2 days ago'],
+        [7 * 86400000, '1 week ago'], [14 * 86400000, '2 weeks ago'],
+        [30 * 86400000, '1 month ago'], [60 * 86400000, '2 months ago'],
+        [365 * 86400000, '1 year ago'], [730 * 86400000, '2 years ago'],
+    ];
+    for (const [offset, expected] of fallbackAges) {
+        await page.evaluate(value => { window.__bbeClockOffset = value; window.__bbeSyncTick(); }, offset);
+        check((await page.locator('.bbe-admin-sync-text').innerText()).trim() === 'Last synced ' + expected, 'fallback reports ' + expected);
+    }
+    for (const width of [375, 320]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await assertLayout(page, width);
+        const statusBox = await page.locator('.bbe-admin-sync').boundingBox();
+        check(statusBox && statusBox.x >= 0 && statusBox.x + statusBox.width <= width + 1, width + 'px keeps an older sync label visible');
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => {
+        window.wp.i18n.resetLocaleData({
+            '': { plural_forms: number => number === 1 ? 0 : number === 2 ? 1 : 2 },
+            '%s minute ago': ['%s translated singular', '%s translated dual', '%s translated plural'],
+        }, 'bluebird-booking');
+        window.__bbeClockOffset = 180000;
+        window.__bbeSyncTick();
+    });
+    const translatedLabel = (await page.locator('.bbe-admin-sync-text').innerText()).trim();
+    check(translatedLabel === 'Last synced 3 translated plural', 'fallback uses the locale’s plural rule and translation: ' + translatedLabel);
 
     const anonymous = await localRequest('GET', '/wp-admin/admin.php?page=bbe-bookings');
     check(anonymous.status === 302 && (anonymous.headers.location || '').includes('wp-login.php'), 'anonymous visitors still require admin login');

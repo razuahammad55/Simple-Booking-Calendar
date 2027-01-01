@@ -1,6 +1,6 @@
 <?php
 /**
- * Suite editor calendar controls, adapted from the 1.5.1 Calendar Connections box.
+ * Suite editor calendar connections.
  *
  * @var WP_Post $post
  * @var object|null $property

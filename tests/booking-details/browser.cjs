@@ -136,7 +136,7 @@ function view(page, id) {
     const url = origin + '/wp-admin/admin.php?' + new URLSearchParams({ page: 'bbe-bookings', s: state.marker });
     await page.goto(url, { waitUntil: 'load' });
     check(await page.locator('.bbe-booking-row').count() === 2, 'fixture bookings are shown');
-    check(await page.locator('.bbe-actions-cell').evaluateAll(cells => cells.every(cell => cell.querySelectorAll('button').length === 1 && cell.querySelector('button').textContent.trim() === 'View')), 'Actions cells contain only View');
+    check(await page.locator('.bbe-actions-cell').evaluateAll(cells => cells.every(cell => cell.querySelectorAll('button').length === 1 && cell.querySelector('button').textContent.trim() === 'Booking Details')), 'Actions cells contain only Booking Details');
     const modal = page.locator('#bbe-modal');
     const guestId = String(state.guest_id);
     const manualId = String(state.manual_id);
@@ -169,7 +169,9 @@ function view(page, id) {
     heldDetails.delete(guestId);
     gate.resolve();
     await page.waitForTimeout(250);
-    check(await modal.locator(`.bbe-details[data-booking-id="${manualId}"]`).count() === 1, 'rapid View clicks cannot replace the latest booking with stale details');
+    check(await modal.locator(`.bbe-details[data-booking-id="${manualId}"]`).count() === 1, 'rapid details clicks cannot replace the latest booking with stale details');
+    check(!(await modal.locator('.bbe-submission').evaluate(el => el.open)), 'manual booking device details start collapsed');
+    await modal.locator('.bbe-submission summary').click();
     check((await modal.locator('.bbe-submission-values').innerText()).includes('Unavailable'), 'manual booking has a graceful metadata fallback');
     await modal.locator('.bbe-modal-x').click();
     check(await view(page, manualId).evaluate(el => document.activeElement === el), 'closing the latest view restores its trigger');
@@ -206,16 +208,19 @@ function view(page, id) {
     const stay = await modal.locator('.bbe-details-stay').innerText();
     check(stay.includes('$155 × 1 night') && stay.includes('$155.00') && stay.includes('3 guests'), 'stay card shows nights, guests, rate and total');
     check((await modal.locator('.bbe-details-notes').innerText()).includes('Arriving around 4:00 PM.'), 'guest note appears in its callout');
-    check((await modal.locator('.bbe-submission-values').innerText()).includes(state.ip) && (await modal.locator('.bbe-submission-values').innerText()).includes('Desktop · Chrome 131 · Windows'), 'submitted IP and coarse device are displayed');
     check(await modal.locator('.bbe-email-guest[href^="mailto:"]').count() === 1 && await modal.locator('.bbe-btn-approve').count() === 1 && await modal.locator('.bbe-btn-reject').count() === 1, 'email, approve and decline are available in the dialog');
-    check(await modal.locator('.bbe-details-more .bbe-btn-delete').count() === 1, 'permanent delete remains accessible in the dialog');
+    check(await modal.locator('.bbe-details-more .bbe-btn-delete .bbe-delete-icon').count() === 1, 'permanent delete remains accessible with a cross icon');
 
     const submission = modal.locator('.bbe-submission');
+    check(!(await submission.evaluate(el => el.open)) && await modal.locator('.bbe-submission-values').isHidden(), 'Device & IP is collapsed by default');
     await submission.locator('summary').focus();
+    await page.keyboard.press('Space');
+    check(await submission.evaluate(el => el.open), 'Device & IP can be expanded with the keyboard');
+    check((await modal.locator('.bbe-submission-values').innerText()).includes(state.ip) && (await modal.locator('.bbe-submission-values').innerText()).includes('Desktop · Chrome 131 · Windows'), 'submitted IP and coarse device are displayed');
     await page.keyboard.press('Space');
     check(!(await submission.evaluate(el => el.open)), 'Device & IP can be collapsed with the keyboard');
     await page.keyboard.press('Space');
-    check(await submission.evaluate(el => el.open), 'Device & IP can be expanded with the keyboard');
+    check(await submission.evaluate(el => el.open), 'Device & IP can be reopened with the keyboard');
     await modal.locator('.bbe-modal-x').focus();
     await page.keyboard.press('Shift+Tab');
     check(await modal.locator('[role="dialog"]').evaluate(el => el.contains(document.activeElement)), 'reverse Tab stays inside the modal');

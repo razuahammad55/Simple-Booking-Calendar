@@ -24,7 +24,6 @@ class BBE_CPT {
     const META_BATHROOMS      = '_bbe_bathrooms';
     const META_SUITE_SIZE     = '_bbe_suite_size_sqft';
     const META_RATE           = '_bbe_nightly_rate';
-    // Original 1.5.1 feed definitions and per-feed status.
     const META_FEEDS          = '_bbe_ical_feeds';
     const META_STATE          = '_bbe_feed_state';
 
@@ -543,7 +542,7 @@ class BBE_CPT {
         }
     }
 
-    /** Render the original suite calendar-connections controls. */
+    /** Render the suite calendar-connection controls. */
     public function render_calendar_box($post) {
         if (!current_user_can('manage_options') || !current_user_can('edit_post', $post->ID)) {
             return;
@@ -556,7 +555,7 @@ class BBE_CPT {
         include BBE_PLUGIN_DIR . 'admin/views/suite-calendar-connections.php';
     }
 
-    /** Definitions and status use the same metadata as version 1.5.1. */
+    /** Retrieve a suite's saved calendar connections. */
     public function get_feeds($post_id) {
         $feeds = get_post_meta($post_id, self::META_FEEDS, true);
         return is_array($feeds) ? $feeds : array();

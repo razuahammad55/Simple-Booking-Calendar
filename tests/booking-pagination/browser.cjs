@@ -131,8 +131,8 @@ async function confirmAction(page, selector, action) {
     check(await page.locator('.bbe-booking-row').count() === 25, 'first page displays 25 bookings');
     check(await page.locator('.bbe-booking-row').evaluateAll(rows => rows.every(row => {
         const buttons = row.querySelectorAll('.bbe-actions-cell button');
-        return buttons.length === 1 && buttons[0].classList.contains('bbe-btn-view') && buttons[0].textContent.trim() === 'View';
-    })), 'each Actions cell contains only View');
+        return buttons.length === 1 && buttons[0].classList.contains('bbe-btn-view') && buttons[0].textContent.trim() === 'Booking Details';
+    })), 'each Actions cell contains only Booking Details');
     check((await page.locator('.bbe-pagination-count').innerText()).trim() === 'Showing 1–25 of 55 bookings', 'first page displays the correct range');
     check((await page.locator('.bbe-pill-warn').innerText()).trim() === '55 awaiting review', 'pending badge counts the entire filtered result');
     check(await page.locator('nav.bbe-pagination').getAttribute('aria-label') === 'Booking pages', 'page links have an accessible navigation label');

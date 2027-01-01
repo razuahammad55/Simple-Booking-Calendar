@@ -2,8 +2,8 @@
 /**
  * RFC 5545 (iCalendar) parser.
  *
- * Adapted from 1.5.1: folded lines, escaped text, all-day values and timed
- * events are supported. A partial or unsupported feed is rejected as a whole
+ * Supports folded lines, escaped text, all-day values and timed events.
+ * A partial or unsupported feed is rejected as a whole
  * so it cannot silently release previously imported reservations.
  *
  * @package Bluebird_Booking

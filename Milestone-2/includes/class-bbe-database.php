@@ -476,7 +476,7 @@ class BBE_Database {
         ));
     }
 
-    /** A single block, including its 1.5.1 import source. */
+    /** Retrieve a single block and its source. */
     public function get_blocked_date($block_id) {
         global $wpdb;
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$this->blocked_table} WHERE id = %d", (int) $block_id));
