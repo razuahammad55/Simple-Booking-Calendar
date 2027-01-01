@@ -14,6 +14,7 @@ if (!defined('ABSPATH')) {
 $export_disabled = (isset($settings['ical_export_enabled']) && !$settings['ical_export_enabled']) || !empty($settings['ical_test_mode']);
 ?>
 <div class="wrap bbe-wrap">
+    <?php $this->plugin->admin->render_header('bbe-calendar-sync'); ?>
     <div class="bbe-page-head">
         <div>
             <h1><?php esc_html_e('iCal Sync', 'bluebird-booking'); ?></h1>

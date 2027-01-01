@@ -27,6 +27,7 @@ $prev_args = array_merge($base_args, array('year' => gmdate('Y', $prev_ts), 'mon
 $next_args = array_merge($base_args, array('year' => gmdate('Y', $next_ts), 'month' => gmdate('n', $next_ts)));
 ?>
 <div class="wrap bbe-wrap">
+    <?php $this->plugin->admin->render_header('bbe-calendar'); ?>
     <div class="bbe-page-head">
         <div>
             <h1><?php esc_html_e('Calendar', 'bluebird-booking'); ?></h1>

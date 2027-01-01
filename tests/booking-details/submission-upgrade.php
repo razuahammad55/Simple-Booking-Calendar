@@ -74,7 +74,7 @@ try {
     } elseif (BBE_TEST_PHASE === 'fail') {
         $plugin = bbe();
         $fixture = get_option('bbe_submission_upgrade_fixture');
-        bbes_check(BBE_VERSION === '1.6.6' && is_array($fixture), 'current plugin and old fixture are loaded');
+        bbes_check(version_compare(BBE_VERSION, '1.6.6', '>=') && is_array($fixture), 'current plugin and old fixture are loaded');
         bbes_check(defined('BBE_TEST_SUBMISSION_FAULT') && BBE_TEST_SUBMISSION_FAULT === 'both', 'both ALTERs are blocked');
         bbes_check(!$plugin->db->maybe_upgrade_booking_submission() && get_option(BBE_Database::BOOKING_SUBMISSION_SCHEMA_OPTION) !== '1', 'refused upgrade remains pending');
         bbes_check(!in_array('submission_ip', bbes_columns(), true) && !in_array('submission_device', bbes_columns(), true), 'no new columns were accidentally marked present');

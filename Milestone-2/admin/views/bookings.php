@@ -36,6 +36,7 @@ $has_filters = $args['search'] !== '' || $args['status'] !== '' || $args['proper
     || $args['date_from'] !== '' || $args['date_to'] !== '';
 ?>
 <div class="wrap bbe-wrap">
+    <?php $this->plugin->admin->render_header('bbe-bookings'); ?>
     <div class="bbe-page-head">
         <div>
             <h1><?php esc_html_e('Bookings', 'bluebird-booking'); ?></h1>

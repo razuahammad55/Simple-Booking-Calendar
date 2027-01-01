@@ -566,6 +566,16 @@ class BBE_Database {
         return !empty($exists);
     }
 
+    /** Count pending bookings across all suites for the admin navigation. */
+    public function count_pending_bookings() {
+        global $wpdb;
+
+        return (int) $wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM {$this->bookings_table} WHERE status = %s",
+            'pending'
+        ));
+    }
+
     /**
      * Count bookings for a property (used in admin summaries).
      */
