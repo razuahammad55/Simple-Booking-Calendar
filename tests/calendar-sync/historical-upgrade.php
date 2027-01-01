@@ -1,7 +1,7 @@
 <?php
 /**
  * Seed an actual 1.5.1 or 1.5.5 install, then verify an in-place upgrade.
- * Run ONLY on a disposable site. See README.md for the two-phase procedure.
+ * Run ONLY on a disposable site, using the seed and verify phases in order.
  */
 if (!defined('BBE_TEST_FIXTURE') || !BBE_TEST_FIXTURE || !defined('BBE_TEST_PHASE')) {
     exit("Refusing to run without explicit disposable-site fixture constants.\n");
@@ -42,6 +42,7 @@ try {
         $result = activate_plugin('bluebird-booking/bluebird-booking.php');
         historical_check(!is_wp_error($result), 'historical plugin activates');
         historical_check(in_array(BBE_VERSION, array('1.5.1', '1.5.5'), true), 'seed is running the historical plugin');
+        update_option('timezone_string', 'America/New_York');
         $plugin = bbe();
         $plugin->cpt->register_post_type();
         $post_id = wp_insert_post(array('post_type' => BBE_POST_TYPE, 'post_status' => 'draft', 'post_title' => 'Historical upgrade fixture'), true);
@@ -92,12 +93,12 @@ try {
             $token = get_post_meta($post_id, '_bbe_calendar_export_token', true);
         }
         historical_check((bool) $old_url && (bool) $token, 'historical export link created');
-        $data = array('version' => BBE_VERSION, 'post_id' => $post_id, 'property_id' => $property_id, 'manual_id' => $manual_id, 'token' => $token, 'old_url' => $old_url);
+        $data = array('version' => BBE_VERSION, 'post_id' => $post_id, 'property_id' => $property_id, 'manual_id' => $manual_id, 'token' => $token, 'old_url' => $old_url, 'observed_success' => time());
         update_option('bbe_historical_fixture', $data, false);
         file_put_contents(ABSPATH . '.bbe-upgrade-fixture.json', wp_json_encode($data));
         echo 'Seeded real ' . BBE_VERSION . ' plugin: ' . $checks . " assertions passed.\n";
     } elseif (BBE_TEST_PHASE === 'verify') {
-        historical_check(BBE_VERSION === '1.5.7', 'new plugin is loaded in place');
+        historical_check(version_compare(BBE_VERSION, '1.5.7', '>='), 'new plugin is loaded in place');
         $data = get_option('bbe_historical_fixture');
         historical_check(is_array($data) && !empty($data['post_id']), 'historical fixture data still exists');
         $plugin = bbe();
@@ -114,6 +115,16 @@ try {
         historical_check(get_post_meta($data['post_id'], BBE_Properties::TOKEN_META, true) === $data['token'], 'previous token becomes the current path token');
         historical_check(strpos($plugin->properties->get_export_url($property), '/calendar/' . $data['token'] . '.ics') !== false, 'new path uses the preserved token');
         $feeds = $plugin->cpt->get_feeds($data['post_id']);
+        $states = $plugin->cpt->get_feed_state($data['post_id']);
+        $last_success = 0;
+        foreach ($states as $state) {
+            if (is_array($state) && !empty($state['last_success'])) $last_success = max($last_success, (int) $state['last_success']);
+        }
+        historical_check($last_success && abs($last_success - $data['observed_success']) < 60, 'the successful import retains its actual instant in a non-UTC site timezone');
+        ob_start();
+        $plugin->admin->render_header('bbe-bookings');
+        $header = ob_get_clean();
+        historical_check(strpos($header, 'Last synced') !== false && strpos($header, 'Not synced yet') === false, 'the header reports the migrated successful import');
         if ($data['version'] === '1.5.1') {
             historical_check(count($feeds) === 1 && $feeds[0]['id'] === 'historic-root', '1.5.1 feed definition retained');
             $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM {$plugin->db->blocked_table} WHERE property_id = %d AND source = %s", $property->id, 'ical:historic-root'));

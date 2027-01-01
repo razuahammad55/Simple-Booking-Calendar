@@ -54,7 +54,6 @@ $has_filters = $args['search'] !== '' || $args['status'] !== '' || $args['proper
             </p>
         </div>
         <div class="bbe-head-actions">
-            <a href="<?php echo esc_url(admin_url('post-new.php?post_type=' . BBE_POST_TYPE)); ?>" class="bbe-btn bbe-btn-ghost"><?php esc_html_e('Manage suites', 'bluebird-booking'); ?></a>
             <a href="<?php echo esc_url(admin_url('admin.php?page=bbe-calendar')); ?>" class="bbe-btn bbe-btn-primary"><?php esc_html_e('Open calendar', 'bluebird-booking'); ?></a>
         </div>
     </div>
@@ -193,7 +192,7 @@ $has_filters = $args['search'] !== '' || $args['status'] !== '' || $args['proper
                             </td>
                             <td class="bbe-muted"><?php echo esc_html($this->format_booking_received($b, 'M j, Y')); ?></td>
                             <td class="bbe-ta-r bbe-actions-cell">
-                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-ghost bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('View', 'bluebird-booking'); ?></button>
+                                <button type="button" class="bbe-btn bbe-btn-sm bbe-btn-view" data-id="<?php echo esc_attr($b->id); ?>"><?php esc_html_e('Booking Details', 'bluebird-booking'); ?></button>
                             </td>
                         </tr>
                     <?php endforeach; ?>

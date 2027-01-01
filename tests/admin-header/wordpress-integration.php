@@ -67,10 +67,16 @@ function bbh_header() {
 function bbh_configured($expected, $message) {
     $header = bbh_header();
     $xpath = bbh_xpath($header);
-    $badge = $xpath->query('//a[contains(concat(" ", normalize-space(@class), " "), " bbe-admin-sync ")]')->item(0);
+    $badge = $xpath->query('//span[contains(concat(" ", normalize-space(@class), " "), " bbe-admin-sync ")]')->item(0);
     bbh_check((bool) $badge && (strpos($badge->getAttribute('class'), 'is-configured') !== false) === $expected, $message);
-    bbh_check(strpos($badge->textContent, $expected ? 'iCal configured' : 'No sync') !== false, 'visible badge text identifies configuration state');
+    bbh_check($badge->getAttribute('role') === 'status' && !$badge->hasAttribute('href'), 'sync status is a noninteractive label');
+    bbh_check(strpos($badge->textContent, $expected ? 'Not synced yet' : 'No sync') !== false, 'status identifies the configuration and initial sync state');
     return $header;
+}
+function bbh_sync_text() {
+    $xpath = bbh_xpath(bbh_header());
+    $text = $xpath->query('//span[contains(concat(" ", normalize-space(@class), " "), " bbe-admin-sync-text ")]')->item(0);
+    return $text ? trim($text->textContent) : '';
 }
 function bbh_test_post($type, $status, $title) {
     $id = wp_insert_post(array('post_type' => $type, 'post_status' => $status, 'post_title' => $title), true);
@@ -139,13 +145,75 @@ try {
     update_post_meta($suite, BBE_CPT::META_FEEDS, array($feed));
     $header = bbh_configured(true, 'a paused URL in a draft suite counts as configured');
     bbh_check(strpos($header, $secret_url) === false && strpos($header, 'do-not-render') === false, 'the header never exposes a private import URL');
-    bbh_check(stripos($header, 'iCal synced') === false && stripos($header, 'last synced') === false && strpos($header, 'does not indicate') !== false, 'a configured feed does not claim a successful or recent sync');
+    bbh_check(stripos($header, 'last synced') === false && strpos($header, 'Not synced yet') !== false, 'a configured feed does not claim an unrecorded sync');
     $property_id = $plugin->properties->save_from_post($suite, 'Header Fixture Suite');
     bbh_check($property_id > 0, 'create the bookable property');
     foreach ($pages as $page => $label) {
         $xpath = bbh_xpath(bbh_render($page));
-        bbh_check($xpath->query('//a[contains(@class,"bbe-admin-sync") and contains(@class,"is-configured")]')->length === 1, $label . ' shows the same configured status');
+        bbh_check($xpath->query('//span[contains(@class,"bbe-admin-sync") and contains(@class,"is-configured")]')->length === 1, $label . ' shows the same configured status');
     }
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => array('last_sync' => 'not a valid timestamp', 'last_error' => '')));
+    delete_post_meta($suite, '_bbe_ical_migrated_155');
+    delete_option(BBE_Ical_Sync::SCHEMA_OPTION);
+    bbh_check($plugin->ical_sync->maybe_upgrade(), 'legacy state can migrate when an old timestamp is malformed');
+    $bad_state = $plugin->cpt->get_feed_state($suite);
+    bbh_check(isset($bad_state['header-fixture']['last_success']) && $bad_state['header-fixture']['last_success'] === 0, 'migration does not invent a successful time for a malformed timestamp');
+    $bad_badge = bbh_xpath(bbh_header())->query('//span[contains(@class,"bbe-admin-sync") and @role="status"]')->item(0);
+    bbh_check(bbh_sync_text() === 'Not synced yet' && !$bad_badge->hasAttribute('data-sync-age'), 'malformed migrated timestamps stay in the never-synced state');
+    update_post_meta($suite, BBE_CPT::META_STATE, array());
+
+    $success_time = time() - 7500;
+    $saved_state = array('last_success' => $success_time, 'source_url_hash' => hash('sha256', $secret_url), 'last_error' => 'A later attempt failed');
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => $saved_state));
+    bbh_check(bbh_sync_text() === sprintf(__('Last synced %s ago', 'bluebird-booking'), human_time_diff($success_time, time())), 'paused connections retain their last successful sync after a failure');
+    $sync_badge = bbh_xpath(bbh_header())->query('//span[contains(@class,"bbe-admin-sync") and @role="status"]')->item(0);
+    $displayed_age = (int) $sync_badge->getAttribute('data-sync-age');
+    bbh_check($displayed_age >= 7500 && $displayed_age <= time() - $success_time, 'the live label receives the real server-side elapsed age');
+    $saved_state['source_url_hash'] = hash('sha256', 'https://feeds.example.test/old.ics');
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => $saved_state));
+    bbh_check(bbh_sync_text() === 'Not synced yet', 'a timestamp for a changed URL is not presented as its sync');
+    $spaced_url = ' ' . $secret_url . ' ';
+    update_post_meta($suite, BBE_CPT::META_FEEDS, array(array_merge($feed, array('url' => $spaced_url))));
+    $saved_state['source_url_hash'] = hash('sha256', $secret_url);
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => $saved_state));
+    bbh_check(bbh_sync_text() === 'Not synced yet', 'only the exact stored source URL can match a successful import');
+    $saved_state['source_url_hash'] = hash('sha256', $spaced_url);
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => $saved_state));
+    bbh_check(bbh_sync_text() === sprintf(__('Last synced %s ago', 'bluebird-booking'), human_time_diff($success_time, time())), 'an exact historical URL preserves its own last success');
+    update_post_meta($suite, BBE_CPT::META_FEEDS, array($feed));
+    $saved_state['source_url_hash'] = hash('sha256', $secret_url);
+    $saved_state['last_success'] = time() + 3600;
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => $saved_state));
+    bbh_check(bbh_sync_text() === 'Not synced yet', 'future or invalid timestamps do not claim a successful sync');
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => array('last_sync' => gmdate('Y-m-d H:i:s'))));
+    bbh_check(bbh_sync_text() === 'Not synced yet', 'a last attempt without a successful import is not treated as success');
+    update_option('bbe_ical_last_success', '2020-01-01 00:00:00');
+    update_option('bbe_ical_last_run', time());
+    bbh_check(bbh_sync_text() === 'Not synced yet', 'historical success and cron-run markers are not attributed to this feed');
+
+    $active_feed = array_merge($feed, array('enabled' => 1));
+    update_post_meta($suite, BBE_CPT::META_FEEDS, array($active_feed));
+    $failed_http = function () { return new WP_Error('fixture_offline', 'Offline'); };
+    add_filter('pre_http_request', $failed_http, 10, 3);
+    $result = $plugin->ical_sync->sync_feed($plugin->properties->get($property_id), $active_feed);
+    remove_filter('pre_http_request', $failed_http, 10);
+    bbh_check(is_wp_error($result) && bbh_sync_text() === 'Not synced yet', 'a failed first import is not reported as a successful sync');
+    $http = function ($pre, $args, $url) use ($secret_url) {
+        if ($url !== $secret_url) return $pre;
+        return array('response' => array('code' => 200, 'message' => 'OK'), 'headers' => array(), 'body' => "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Fixture//EN\r\nEND:VCALENDAR\r\n", 'cookies' => array(), 'filename' => null);
+    };
+    add_filter('pre_http_request', $http, 10, 3);
+    $sync_started = time();
+    $result = $plugin->ical_sync->sync_feed($plugin->properties->get($property_id), $active_feed);
+    remove_filter('pre_http_request', $http, 10);
+    bbh_check(!is_wp_error($result) && bbh_sync_text() === 'Last synced just now', 'a real successful import immediately supplies the header time');
+    bbh_check(is_numeric(get_option('bbe_ical_last_success')) && (int) get_option('bbe_ical_last_success') >= $sync_started, 'the existing global success marker still updates after an import');
+    add_filter('pre_http_request', $failed_http, 10, 3);
+    $result = $plugin->ical_sync->sync_feed($plugin->properties->get($property_id), $active_feed);
+    remove_filter('pre_http_request', $failed_http, 10);
+    bbh_check(is_wp_error($result) && bbh_sync_text() === 'Last synced just now', 'a failed later attempt does not replace the last success time');
+    update_post_meta($suite, BBE_CPT::META_FEEDS, array($feed));
+    update_post_meta($suite, BBE_CPT::META_STATE, array());
 
     update_post_meta($suite, BBE_CPT::META_FEEDS, array(array('url' => " \t\n", 'enabled' => 1), array('url' => array('bad')), 'bad'));
     update_post_meta($suite, BBE_CPT::META_STATE, array('old' => array('last_success' => time())));
@@ -169,6 +237,9 @@ try {
     delete_post_meta($suite, '_bbe_ical_migrated_155');
     delete_post_meta($suite, BBE_Ical_Sync::LEGACY_DONE);
     bbh_configured(true, 'an unmigrated legacy import URL counts');
+    $legacy_time = time() - 9000;
+    update_post_meta($suite, '_bbe_calendar_airbnb', array('url' => $secret_url, 'last_success' => $legacy_time, 'snapshot_hash' => hash('sha256', $secret_url)));
+    bbh_check(bbh_sync_text() === sprintf(__('Last synced %s ago', 'bluebird-booking'), human_time_diff($legacy_time, time())), 'verified historical imports retain their real last-success time');
     update_post_meta($suite, BBE_Ical_Sync::LEGACY_DONE, array('airbnb' => 1));
     bbh_configured(false, 'a finished legacy connection does not resurrect a removed feed');
     delete_post_meta($suite, BBE_Ical_Sync::LEGACY_DONE);
@@ -192,6 +263,14 @@ try {
     $other_suite = bbh_test_post(BBE_POST_TYPE, 'draft', 'Other Header Suite');
     $other_property_id = $plugin->properties->save_from_post($other_suite, 'Other Header Suite');
     bbh_check($other_property_id > 0, 'create a second property for the global count');
+    $other_feed = array('id' => 'other-fixture', 'url' => 'https://feeds.example.test/other.ics', 'enabled' => 0);
+    update_post_meta($other_suite, BBE_CPT::META_FEEDS, array($other_feed));
+    update_post_meta($suite, BBE_CPT::META_STATE, array('header-fixture' => array('last_success' => time() - 18000, 'source_url_hash' => hash('sha256', $secret_url))));
+    $other_time = time() - 7200;
+    update_post_meta($other_suite, BBE_CPT::META_STATE, array('other-fixture' => array('last_success' => $other_time, 'source_url_hash' => hash('sha256', $other_feed['url']))));
+    bbh_check(bbh_sync_text() === sprintf(__('Last synced %s ago', 'bluebird-booking'), human_time_diff($other_time, time())), 'the newest successful sync across suites is shown');
+    update_post_meta($other_suite, BBE_CPT::META_FEEDS, array());
+    update_post_meta($suite, BBE_CPT::META_STATE, array());
 
     $token = strtolower(wp_generate_password(8, false, false));
     $booking_ids = array();
@@ -230,6 +309,15 @@ try {
     update_option('bbe_settings', $settings);
     $custom = bbh_header();
     bbh_check(strpos($custom, '--bbe-header-from: #102276') === false && preg_match('/--bbe-header-from: #[0-9a-f]{6}; --bbe-header-to: #[0-9a-f]{6};/', $custom) === 1, 'valid custom accent produces a safe dark gradient');
+    $settings['brand_accent'] = '#d03030';
+    update_option('bbe_settings', $settings);
+    require_once ABSPATH . 'wp-admin/includes/screen.php';
+    set_current_screen('toplevel_page_bbe-bookings');
+    $plugin->admin->enqueue_assets('toplevel_page_bbe-bookings');
+    $inline_style = implode(' ', wp_styles()->registered['bbe-admin']->extra['after']);
+    bbh_check(strpos($inline_style, '--bbe-action-ink:#641717') !== false && strpos($inline_style, '--bbe-action-bg:#fbeeee') !== false, 'Booking Details colors follow a custom brand accent');
+    $script = wp_scripts()->registered['bbe-admin'];
+    bbh_check(in_array('wp-i18n', $script->deps, true) && $script->textdomain === 'bluebird-booking', 'relative-time fallback can load pluralized script translations');
     $settings['brand_accent'] = '#fff; background:url(javascript:alert(1))';
     update_option('bbe_settings', $settings);
     add_filter('gettext', 'bbh_description_with_markup', 10, 3);

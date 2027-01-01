@@ -1,7 +1,7 @@
 <?php
 /**
- * Outbound iCalendar feed, adapted from the root 1.5.1 implementation.
- * /calendar/<token>.ics and the old ?bbe_ical= link share one live export.
+ * Outbound iCalendar feed. Published paths and existing query links share
+ * the same live export.
  *
  * @package Bluebird_Booking
  */
@@ -22,7 +22,7 @@ class BBE_Ical_Feed {
         add_action('parse_request', array($this, 'maybe_serve'), 0);
     }
 
-    /** Serve the path, 1.5.1 query, or previously shared 1.5.5 query URL. */
+    /** Serve the published path or a previously shared query URL. */
     public function maybe_serve($wp) {
         $property = null;
         $requested = false;
@@ -114,8 +114,7 @@ class BBE_Ical_Feed {
             'refresh' => 'PT' . BBE_Ical_Sync::interval() . 'M',
             'timezone' => wp_timezone(),
         );
-        // Preserve an explicitly enabled 1.5.1 staging mode until the owner
-        // turns live exports back on from Calendar Synchronization.
+        // Keep test exports empty until live exports are enabled.
         if (!empty($settings['ical_test_mode'])) {
             return $parser->build(array(), $args);
         }

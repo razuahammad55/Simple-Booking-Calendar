@@ -1,9 +1,9 @@
 <?php
 /**
- * Inbound iCalendar sync, adapted from the root 1.5.1 implementation.
+ * Inbound iCalendar synchronization.
  *
  * Feed definitions and per-feed state remain in suite post meta; imported
- * events use the original (property_id, source, external_uid) blocked rows.
+ * events use (property_id, source, external_uid) blocked rows.
  * A complete, validated snapshot replaces only that feed's imported rows.
  *
  * @package Bluebird_Booking
@@ -87,8 +87,7 @@ class BBE_Ical_Sync {
     }
 
     /**
-     * dbDelta is additive: existing bookings, blocks and 1.5.1 tokens remain.
-     * This also runs on an in-place update, not just plugin activation.
+     * Update storage without replacing existing bookings, blocks or tokens.
      */
     public function maybe_upgrade() {
         if (get_option(self::SCHEMA_OPTION) === self::SCHEMA_VERSION) {
@@ -101,8 +100,7 @@ class BBE_Ical_Sync {
         try {
             BBE_Activator::create_tables();
             global $wpdb;
-            // Do not mark an upgrade complete if the host could not add the
-            // original 1.5.1 import columns. Retry on a later request.
+            // Retry later if the required import columns could not be added.
             $wpdb->get_results("SELECT source, external_uid, external_sequence FROM {$this->plugin->db->blocked_table} LIMIT 0");
             if ($wpdb->last_error) {
                 return false;
@@ -142,9 +140,8 @@ class BBE_Ical_Sync {
     }
 
     /**
-     * Add 1.5.5's Airbnb/Vrbo URLs to the original 1.5.1 feed list. Its last
-     * snapshots remain in their original metadata until a successful 1.5.1
-     * reconciliation replaces them, so a failed first import loses no dates.
+     * Migrate saved provider connections while retaining their existing
+     * snapshots until a successful import replaces them.
      */
     private function migrate_suite($post_id) {
         if (!$post_id || get_post_meta($post_id, '_bbe_ical_migrated_155', true) === '1') {
@@ -197,13 +194,16 @@ class BBE_Ical_Sync {
             }
         }
 
-        // A successful 1.5.1 state was keyed to the saved URL. Preserve it;
-        // feeds without a known successful snapshot stay closed until synced.
+        // Preserve successful snapshots; unknown availability stays closed.
         foreach ($feeds as $feed) {
             $id = isset($feed['id']) ? $feed['id'] : '';
             if ($id && !empty($feed['url']) && !empty($state[$id]['last_sync']) && empty($state[$id]['last_error']) && empty($state[$id]['source_url_hash'])) {
                 $state[$id]['source_url_hash'] = hash('sha256', $feed['url']);
-                $state[$id]['last_success'] = strtotime($state[$id]['last_sync']) ?: time();
+                // Earlier timestamps were stored in the site's local timezone.
+                $last_sync = $state[$id]['last_sync'];
+                $date = is_string($last_sync) && preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $last_sync)
+                    ? DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $last_sync, wp_timezone()) : false;
+                $state[$id]['last_success'] = $date && $date->format('Y-m-d H:i:s') === $last_sync ? $date->getTimestamp() : 0;
                 $state[$id]['last_attempt'] = 0;
             }
         }
@@ -216,7 +216,7 @@ class BBE_Ical_Sync {
         return get_post_meta($post_id, '_bbe_ical_migrated_155', true) === '1';
     }
 
-    /** Mark a 1.5.5 snapshot superseded after a successful sync or disconnect. */
+    /** Mark an older snapshot superseded after a successful sync or disconnect. */
     public function finish_legacy($post_id, $feed) {
         $done = get_post_meta($post_id, self::LEGACY_DONE, true);
         $done = is_array($done) ? $done : array();
@@ -229,8 +229,7 @@ class BBE_Ical_Sync {
     }
 
     /**
-     * Availability fallback while 1.5.5 snapshots are awaiting replacement.
-     * Also close unknown dates for a newly added/changed active connection.
+     * Retain existing snapshots and close unknown dates until imports succeed.
      */
     public function pending_blocks($property, $start, $end) {
         if (!is_object($property) || empty($property->post_id)) {
@@ -318,8 +317,7 @@ class BBE_Ical_Sync {
     }
 
     /**
-     * Synchronize one feed using the 1.5.1 UID/source reconciliation model.
-     * Errors leave the previous rows and any 1.5.5 snapshot untouched.
+     * Synchronize one feed by source and UID, retaining prior dates on error.
      */
     public function sync_feed($property, $feed) {
         global $wpdb;

@@ -7,6 +7,8 @@
  * @var string $gradient_to
  * @var string $description
  * @var bool   $has_import
+ * @var int|null $sync_age
+ * @var string $sync_label
  * @var int    $pending_count
  * @var array  $tabs
  * @package Bluebird_Booking
@@ -15,8 +17,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 $sync_description = $has_import
-    ? __('iCal Sync: an import URL is configured. This does not indicate that it is active or has synced successfully.', 'bluebird-booking')
-    : __('iCal Sync: no sync; no suite import URL is configured.', 'bluebird-booking');
+    ? __('Shows the most recent successful import, if any. Individual calendars may be paused or need attention.', 'bluebird-booking')
+    : __('No calendar import is configured.', 'bluebird-booking');
 ?>
 <header class="bbe-admin-header" style="--bbe-header-from: <?php echo esc_attr($gradient_from); ?>; --bbe-header-to: <?php echo esc_attr($gradient_to); ?>;">
     <div class="bbe-admin-brand">
@@ -36,10 +38,11 @@ $sync_description = $has_import
         </div>
     </div>
     <div class="bbe-admin-header-actions">
-        <a class="bbe-admin-sync <?php echo $has_import ? 'is-configured' : 'is-empty'; ?>" href="<?php echo esc_url(admin_url('admin.php?page=bbe-calendar-sync')); ?>" aria-label="<?php echo esc_attr($sync_description); ?>" title="<?php echo esc_attr($sync_description); ?>">
+        <span class="bbe-admin-sync <?php echo $has_import ? 'is-configured' : 'is-empty'; ?>" role="status" aria-live="polite" title="<?php echo esc_attr($sync_description); ?>"<?php if ($sync_age !== null) : ?> data-sync-age="<?php echo esc_attr($sync_age); ?>"<?php endif; ?>>
             <span class="bbe-admin-sync-dot" aria-hidden="true"></span>
-            <span><?php echo $has_import ? esc_html__('iCal configured', 'bluebird-booking') : esc_html__('No sync', 'bluebird-booking'); ?></span>
-        </a>
+            <span class="bbe-admin-sync-text"><?php echo esc_html($sync_label); ?></span>
+            <span class="screen-reader-text"><?php echo ' ' . esc_html($sync_description); ?></span>
+        </span>
         <a class="bbe-admin-manage" href="<?php echo esc_url(admin_url('edit.php?post_type=' . BBE_POST_TYPE)); ?>">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M13 5h6v6M19 5l-9 9M18 13v5H6V6h5" /></svg>
             <?php esc_html_e('Manage Suites', 'bluebird-booking'); ?>

@@ -1,5 +1,5 @@
 <?php
-/** Standalone regression tests for the adapted 1.5.1 parser. */
+/** Standalone iCalendar parser regression tests. */
 define('ABSPATH', __DIR__ . '/');
 define('MB_IN_BYTES', 1048576);
 class WP_Error {

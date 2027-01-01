@@ -82,7 +82,7 @@
     function closeModal() {
         var $modal = $('#bbe-modal');
         if (!$modal.length || $modal.prop('hidden')) return;
-        // The pointer may still be over View when the overlay disappears.
+        // The pointer may still be over the details button when the overlay closes.
         if (activeBookingId) suppressPrefetchUntil = Date.now() + 500;
         endBookingView();
         $modal.prop('hidden', true);
@@ -239,7 +239,7 @@
         if (confirmText && !window.confirm(confirmText)) return;
 
         pendingBookingActions[id] = true;
-        // A cached or still-running View must never restore pre-action controls.
+        // Cached or pending details must not restore pre-action controls.
         if (activeBookingId === id) bookingViewSequence++;
         forgetBookingDetails(id);
         $details.find('.bbe-details-actions button').prop('disabled', true);
@@ -419,7 +419,88 @@
         }
     });
 
-    /* ------------------------------------------ calendar connections (1.5.1) */
+    /* -------------------------------------------------- calendar connections */
+
+    var $headerSync = $('.bbe-admin-sync');
+    var syncAgeValue = $headerSync.attr('data-sync-age');
+    var syncAge = /^\d+$/.test(syncAgeValue || '') ? Number(syncAgeValue) : null;
+    var syncClockStarted = Date.now();
+    var relativeTime = null;
+    try {
+        if (typeof Intl !== 'undefined' && Intl.RelativeTimeFormat) {
+            relativeTime = new Intl.RelativeTimeFormat(document.documentElement.lang || undefined, { numeric: 'always' });
+        }
+    } catch (error) {
+        relativeTime = null;
+    }
+
+    function fallbackRelativeTime(amount, unit) {
+        var i18n = window.wp && window.wp.i18n;
+        var _n = i18n && i18n._n ? i18n._n : function (single, plural, count) {
+            return count === 1 ? single : plural;
+        };
+        var phrase;
+        switch (unit) {
+            case 'year':
+                /* translators: %s: number of years. */
+                phrase = _n('%s year ago', '%s years ago', amount, 'bluebird-booking');
+                break;
+            case 'month':
+                /* translators: %s: number of months. */
+                phrase = _n('%s month ago', '%s months ago', amount, 'bluebird-booking');
+                break;
+            case 'week':
+                /* translators: %s: number of weeks. */
+                phrase = _n('%s week ago', '%s weeks ago', amount, 'bluebird-booking');
+                break;
+            case 'day':
+                /* translators: %s: number of days. */
+                phrase = _n('%s day ago', '%s days ago', amount, 'bluebird-booking');
+                break;
+            case 'hour':
+                /* translators: %s: number of hours. */
+                phrase = _n('%s hour ago', '%s hours ago', amount, 'bluebird-booking');
+                break;
+            default:
+                /* translators: %s: number of minutes. */
+                phrase = _n('%s minute ago', '%s minutes ago', amount, 'bluebird-booking');
+        }
+        return i18n && i18n.sprintf ? i18n.sprintf(phrase, amount) : phrase.replace('%s', amount);
+    }
+
+    function updateHeaderSyncLabel() {
+        if (!$headerSync.length || syncAge === null) return;
+        var elapsed = syncAge + Math.max(0, Math.floor((Date.now() - syncClockStarted) / 1000));
+        var text;
+        if (elapsed < 60) {
+            text = t('syncJustNow', 'Last synced just now');
+        } else {
+            var units = [
+                ['year', 31536000], ['month', 2592000], ['week', 604800],
+                ['day', 86400], ['hour', 3600], ['minute', 60]
+            ];
+            var unit = units[units.length - 1];
+            for (var i = 0; i < units.length; i++) {
+                if (elapsed >= units[i][1]) { unit = units[i]; break; }
+            }
+            var amount = Math.max(1, Math.round(elapsed / unit[1]));
+            var relative = relativeTime ? relativeTime.format(-amount, unit[0]) : fallbackRelativeTime(amount, unit[0]);
+            text = t('syncRelative', 'Last synced %s').replace('%s', relative);
+        }
+        $headerSync.find('.bbe-admin-sync-text').text(text);
+    }
+
+    function markHeaderSynced() {
+        if (!$headerSync.length) return;
+        syncAge = 0;
+        syncClockStarted = Date.now();
+        updateHeaderSyncLabel();
+    }
+
+    if ($headerSync.length) {
+        updateHeaderSyncLabel();
+        setInterval(updateHeaderSyncLabel, 60000);
+    }
 
     var feedsDirty = false;
 
@@ -472,6 +553,7 @@
         busy($btn, t('syncing', 'Syncing…'));
         post('bbe_ical_sync_feed', { property: $btn.data('property'), feed: $btn.data('feed') })
             .done(function (res) {
+                if (res && res.success) markHeaderSynced();
                 $out.text(res && res.data && res.data.message ? res.data.message : t('error', 'Something went wrong.'));
             })
             .fail(function (xhr) {
@@ -506,6 +588,7 @@
                 .done(function (res) {
                     if (res && res.success) {
                         succeeded++;
+                        markHeaderSynced();
                     } else {
                         failed++;
                     }

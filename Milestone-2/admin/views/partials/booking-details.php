@@ -14,7 +14,7 @@ if (!defined('ABSPATH') || !isset($booking)) {
 }
 
 $date_format = !empty($settings['date_format']) ? $settings['date_format'] : 'F j, Y';
-// Use the compact mockup format for the default; honor other site date formats.
+// Use a compact default while honoring custom date formats.
 $stay_date_format = $date_format === 'F j, Y' ? 'M j, Y' : $date_format;
 $currency = !empty($settings['currency_symbol']) ? $settings['currency_symbol'] : '$';
 $check_in = $this->plugin->bookings->sanitize_date(isset($booking->check_in) ? $booking->check_in : '');
@@ -130,7 +130,7 @@ $device = BBE_Submission_Info::display_device(isset($booking->submission_device)
             </div>
         <?php endif; ?>
 
-        <details class="bbe-submission" open>
+        <details class="bbe-submission">
             <summary>
                 <svg class="bbe-submission-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="13" height="11" rx="1"/><path d="M8 19h5M10.5 15.5V19"/><rect x="17" y="8" width="4" height="9" rx=".8"/></svg>
                 <span><?php esc_html_e('Device & IP', 'bluebird-booking'); ?></span>
@@ -160,7 +160,12 @@ $device = BBE_Submission_Info::display_device(isset($booking->submission_device)
             <?php endif; ?>
             <details class="bbe-details-more">
                 <summary title="<?php esc_attr_e('More booking actions', 'bluebird-booking'); ?>"><span class="screen-reader-text"><?php esc_html_e('More booking actions', 'bluebird-booking'); ?></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></summary>
-                <div class="bbe-details-more-menu"><button type="button" class="bbe-btn-delete" data-id="<?php echo esc_attr($booking->id); ?>"><?php esc_html_e('Delete booking', 'bluebird-booking'); ?></button></div>
+                <div class="bbe-details-more-menu">
+                    <button type="button" class="bbe-btn-delete" data-id="<?php echo esc_attr($booking->id); ?>">
+                        <svg class="bbe-delete-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6m0-6-6 6"/></svg>
+                        <?php esc_html_e('Delete booking', 'bluebird-booking'); ?>
+                    </button>
+                </div>
             </details>
         </div>
         <div class="bbe-details-actions-right">

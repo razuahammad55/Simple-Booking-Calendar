@@ -103,8 +103,7 @@ class BBE_Availability {
         $block_start = gmdate('Y-m-d', strtotime($check_in . ' -2 days'));
         $block_end   = gmdate('Y-m-d', strtotime($check_out . ' +2 days'));
         $blocks = $this->plugin->db->get_blocked_dates($block_start, $block_end, $property_id);
-        // Preserve 1.5.5 snapshots until the original importer replaces them,
-        // and close unknown dates for new or changed calendar connections.
+        // Retain imported snapshots and close unknown dates until sync succeeds.
         $blocks = array_merge((array) $blocks, $this->plugin->ical_sync->pending_blocks($property, $block_start, $block_end));
 
         foreach ($blocks as $block) {

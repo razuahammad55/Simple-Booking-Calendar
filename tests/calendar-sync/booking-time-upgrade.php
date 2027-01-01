@@ -1,7 +1,7 @@
 <?php
 /**
- * Exercise an actual 1.5.6 -> 1.5.7 in-place timestamp upgrade. Run ONLY on
- * a disposable WP site, with seed, fail and verify phases (see README.md).
+ * Exercise an actual 1.5.6 -> current in-place timestamp upgrade. Run ONLY on
+ * a disposable WP site, with seed, fail and verify phases in order.
  */
 if (!defined('BBE_TEST_FIXTURE') || !BBE_TEST_FIXTURE || !defined('BBE_TEST_PHASE')) {
     exit("Refusing to run without disposable-site fixture constants.\n");
@@ -37,6 +37,10 @@ function utc_upgrade_booking($property_id, $reference) {
 function utc_upgrade_row($id) {
     global $wpdb, $plugin;
     return $wpdb->get_row($wpdb->prepare("SELECT * FROM {$plugin->db->bookings_table} WHERE id = %d", $id), ARRAY_A);
+}
+function utc_upgrade_original_fields($row) {
+    unset($row['submission_ip'], $row['submission_device']);
+    return $row;
 }
 
 try {
@@ -76,10 +80,12 @@ try {
     } elseif (BBE_TEST_PHASE === 'fail') {
         $plugin = bbe();
         $data = get_option('bbe_utc_upgrade_fixture');
-        utc_upgrade_check(BBE_VERSION === '1.5.7' && is_array($data), 'new plugin and old fixture are loaded');
+        utc_upgrade_check(version_compare(BBE_VERSION, '1.5.7', '>=') && is_array($data), 'new plugin and old fixture are loaded');
         utc_upgrade_check(defined('BBE_TEST_BLOCK_UTC_UPGRADE') && BBE_TEST_BLOCK_UTC_UPGRADE, 'ALTER failure injector is active');
         utc_upgrade_check(!$plugin->db->maybe_upgrade_booking_utc() && get_option(BBE_Database::BOOKING_UTC_SCHEMA_OPTION) !== '1', 'failed schema change stays pending');
-        utc_upgrade_check(utc_upgrade_row($data['booking_id']) === $data['original'], 'existing booking survives refused ALTER unchanged');
+        $failed_row = utc_upgrade_row($data['booking_id']);
+        utc_upgrade_check((!array_key_exists('submission_ip', $failed_row) || $failed_row['submission_ip'] === null) && (!array_key_exists('submission_device', $failed_row) || $failed_row['submission_device'] === null), 'later optional submission fields do not invent metadata');
+        utc_upgrade_check(utc_upgrade_original_fields($failed_row) === $data['original'], 'existing booking survives refused ALTER unchanged');
         $fallback = utc_upgrade_booking($data['property_id'], 'UTC-FALLBACK-' . $data['post_id']);
         utc_upgrade_check((int) $fallback > 0 && $plugin->db->get_booking($fallback), 'booking creation still works without ALTER permission');
         ob_start(); $plugin->admin->booking_timezone_notice(); $notice = ob_get_clean();
@@ -90,12 +96,12 @@ try {
     } elseif (BBE_TEST_PHASE === 'verify') {
         $plugin = bbe();
         $data = get_option('bbe_utc_upgrade_fixture');
-        utc_upgrade_check(BBE_VERSION === '1.5.7' && !empty($data['fallback_id']), 'new plugin and failed-upgrade fixture remain');
+        utc_upgrade_check(version_compare(BBE_VERSION, '1.5.7', '>=') && !empty($data['fallback_id']), 'new plugin and failed-upgrade fixture remain');
         utc_upgrade_check($plugin->db->maybe_upgrade_booking_utc() && get_option(BBE_Database::BOOKING_UTC_SCHEMA_OPTION) === '1', 'later additive upgrade succeeds and is marked complete');
         $current = utc_upgrade_row($data['booking_id']);
         utc_upgrade_check(array_key_exists('created_at_utc', $current) && $current['created_at_utc'] === null, 'legacy booking has no fabricated UTC time');
         unset($current['created_at_utc']);
-        utc_upgrade_check($current === $data['original'], 'every original booking field remains unchanged');
+        utc_upgrade_check(utc_upgrade_original_fields($current) === $data['original'], 'every original booking field remains unchanged');
         $fallback = utc_upgrade_row($data['fallback_id']);
         utc_upgrade_check($fallback && $fallback['created_at_utc'] === null, 'booking made during failed upgrade remains a legacy row');
         utc_upgrade_check($plugin->db->get_blocked_date($data['manual_id']) && $plugin->db->get_blocked_date($data['import_id']), 'manual and imported blocks survive');
