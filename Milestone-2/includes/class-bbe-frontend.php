@@ -67,8 +67,14 @@ class BBE_Frontend {
                 'minStay'         => __('The minimum stay is %d nights.', 'bluebird-booking'),
                 'minStay1'        => __('Please choose at least one night.', 'bluebird-booking'),
                 'error'           => __('Something went wrong. Please try again.', 'bluebird-booking'),
+                'calendarLoading' => __('Loading availability…', 'bluebird-booking'),
+                'calendarUnavailable' => __('Availability unavailable', 'bluebird-booking'),
+                'calendarError'   => __('Availability could not be loaded. Please try again.', 'bluebird-booking'),
+                'calendarRefreshing' => __('Refreshing availability. Please select your dates again.', 'bluebird-booking'),
+                'retry'           => __('Try again', 'bluebird-booking'),
                 'submitting'      => __('Sending request…', 'bluebird-booking'),
                 'selectSuite'     => __('Please choose a suite.', 'bluebird-booking'),
+                'selectSuiteCalendar' => __('Select a suite to see availability.', 'bluebird-booking'),
                 'rangeBlocked'    => __('Those dates include a night that is already booked, so we moved your check-in to the date you picked. Please choose a new check-out date.', 'bluebird-booking'),
                 'requestSent'     => __('Request sent', 'bluebird-booking'),
                 'selectDatesForTotal' => __('Select dates to see the total', 'bluebird-booking'),
@@ -251,6 +257,20 @@ class BBE_Frontend {
         return $this->render_calendar($atts);
     }
 
+    /** Resolve an explicit public suite without silently falling back to another. */
+    private function resolve_public_suite($suite) {
+        if (is_numeric($suite) && intval($suite) > 0) {
+            $property = $this->plugin->properties->get(intval($suite));
+            if ($property) {
+                return $property;
+            }
+        }
+        if (is_string($suite) && $suite !== '') {
+            return $this->plugin->properties->get_by_slug($suite);
+        }
+        return $this->plugin->properties->get_default();
+    }
+
     /**
      * Build the widget markup. Shared by the shortcode and auto-append.
      *
@@ -274,7 +294,7 @@ class BBE_Frontend {
         $property = null;
 
         if ($atts['suite'] !== '') {
-            $property = $this->plugin->properties->resolve($atts['suite']);
+            $property = $this->resolve_public_suite($atts['suite']);
         } elseif ($atts['auto'] !== '0') {
             // One shared template for every suite: work out which suite is
             // currently being viewed and render that one.
@@ -292,14 +312,8 @@ class BBE_Frontend {
         $all_suites = $this->plugin->properties->get_all();
         $show_selector = ($property === null && count($all_suites) > 1);
 
-        $year  = intval(current_time('Y'));
-        $month = intval(current_time('n'));
-
-        if (!empty($settings['calendar_start_month']) && $settings['calendar_start_month'] === 'next') {
-            $next  = strtotime('+1 month', strtotime(gmdate('Y-m-01')));
-            $year  = intval(gmdate('Y', $next));
-            $month = intval(gmdate('n', $next));
-        }
+        $current_month = current_time('Y-n');
+        list($year, $month) = array_map('intval', explode('-', $current_month));
 
         $availability = $property
             ? $this->plugin->availability->get_month_availability($year, $month, $property)
@@ -344,14 +358,84 @@ class BBE_Frontend {
         return true;
     }
 
+    /** Build public month data from the same availability engine as booking validation. */
+    private function calendar_data($year, $month, $property) {
+        $availability = $this->plugin->availability->get_month_availability($year, $month, $property);
+        $settings     = $this->plugin->settings->get_all();
+        $rate         = $this->get_nightly_rate($property);
+        $currency     = !empty($settings['currency_symbol']) ? $settings['currency_symbol'] : '$';
+        $min_nights   = $this->plugin->bookings->min_nights_for($property);
+
+        ob_start();
+        include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php';
+        $html = ob_get_clean();
+
+        return array(
+            'html'         => $html,
+            'year'         => $year,
+            'month'        => $month,
+            'title'        => date_i18n('F Y', strtotime(sprintf('%04d-%02d-01', $year, $month))),
+            'rate'         => $rate,
+            'rateLabel'    => $currency . number_format_i18n($rate, 0),
+            'currency'     => $currency,
+            'minNights'    => $min_nights,
+            'minLabel'     => sprintf(_n('%d night minimum stay', '%d nights minimum stay', $min_nights, 'bluebird-booking'), $min_nights),
+            'firstDay'     => max(0, intval(isset($settings['first_day_of_week']) ? $settings['first_day_of_week'] : 0)) % 7,
+        );
+    }
+
     /**
-     * AJAX: month calendar HTML.
+     * Refresh public, read-only context independently of any cached page or nonce.
+     * The nonce still protects the existing availability and submission actions;
+     * it is issued for the current WordPress session, never for another user.
      */
+    public function ajax_calendar_context() {
+        nocache_headers();
+        header('Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0');
+
+        $suite = isset($_POST['suite']) ? sanitize_text_field(wp_unslash($_POST['suite'])) : '';
+        $current_month = current_time('Y-n');
+        list($year, $month) = array_map('intval', explode('-', $current_month));
+        $property = $suite !== '' ? $this->resolve_public_suite($suite) : null;
+
+        if ($suite !== '' && !$property) {
+            wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
+        }
+
+        $data = $property ? $this->calendar_data($year, $month, $property) : array(
+            'year'  => $year,
+            'month' => $month,
+            'title' => date_i18n('F Y', strtotime(sprintf('%04d-%02d-01', $year, $month))),
+        );
+        if (!isset($data['firstDay'])) {
+            $settings = $this->plugin->settings->get_all();
+            $data['firstDay'] = max(0, intval(isset($settings['first_day_of_week']) ? $settings['first_day_of_week'] : 0)) % 7;
+        }
+
+        global $wp_locale;
+        $data['months'] = array();
+        for ($i = 1; $i <= 12; $i++) {
+            $data['months'][] = $wp_locale->get_month($i);
+        }
+        $data['weekdays'] = array(
+            __('Sun', 'bluebird-booking'), __('Mon', 'bluebird-booking'),
+            __('Tue', 'bluebird-booking'), __('Wed', 'bluebird-booking'),
+            __('Thu', 'bluebird-booking'), __('Fri', 'bluebird-booking'),
+            __('Sat', 'bluebird-booking'),
+        );
+        $data['nonce'] = wp_create_nonce('bbe_public_nonce');
+
+        wp_send_json_success($data);
+    }
+
+    /** AJAX: month calendar HTML. */
     public function ajax_get_calendar() {
         check_ajax_referer('bbe_public_nonce', 'nonce');
 
-        $year  = isset($_POST['year']) ? intval($_POST['year']) : intval(current_time('Y'));
-        $month = isset($_POST['month']) ? intval($_POST['month']) : intval(current_time('n'));
+        $current_month = current_time('Y-n');
+        list($current_year, $current_number) = array_map('intval', explode('-', $current_month));
+        $year  = isset($_POST['year']) ? intval($_POST['year']) : $current_year;
+        $month = isset($_POST['month']) ? intval($_POST['month']) : $current_number;
         $suite = isset($_POST['suite']) ? sanitize_text_field(wp_unslash($_POST['suite'])) : '';
 
         if ($month < 1) {
@@ -363,26 +447,13 @@ class BBE_Frontend {
             $year++;
         }
 
-        $property = $this->plugin->properties->resolve($suite);
+        $property = $this->resolve_public_suite($suite);
 
         if (!$property) {
             wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
         }
 
-        $availability = $this->plugin->availability->get_month_availability($year, $month, $property);
-        $settings     = $this->plugin->settings->get_all();
-
-        ob_start();
-        include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php';
-        $html = ob_get_clean();
-
-        wp_send_json_success(array(
-            'html'  => $html,
-            'year'  => $year,
-            'month' => $month,
-            'title' => date_i18n('F Y', strtotime(sprintf('%04d-%02d-01', $year, $month))),
-            'rate'  => $this->get_nightly_rate($property),
-        ));
+        wp_send_json_success($this->calendar_data($year, $month, $property));
     }
 
     /**
@@ -392,7 +463,7 @@ class BBE_Frontend {
         check_ajax_referer('bbe_public_nonce', 'nonce');
 
         $suite = isset($_POST['suite']) ? sanitize_text_field(wp_unslash($_POST['suite'])) : '';
-        $property = $this->plugin->properties->resolve($suite);
+        $property = $this->resolve_public_suite($suite);
 
         if (!$property) {
             wp_send_json_error(array('message' => __('Suite not found.', 'bluebird-booking')));
@@ -471,7 +542,7 @@ class BBE_Frontend {
         }
 
         $suite    = isset($_POST['suite']) ? sanitize_text_field(wp_unslash($_POST['suite'])) : '';
-        $property = $this->plugin->properties->resolve($suite);
+        $property = $this->resolve_public_suite($suite);
         $submission = BBE_Submission_Info::capture();
 
         $data = array(

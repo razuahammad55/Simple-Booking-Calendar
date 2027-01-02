@@ -2,10 +2,9 @@
  * Bluebird Booking — frontend calendar.
  *
  * Performance rules that this file follows:
- *   - one network request is in flight at a time; superseded months are aborted
- *   - the calendar HTML is cached per month, so paging back and forth is instant
- *   - selection is computed from the current month's nodes only, never the DOM
- *     at large, and never with a per-day querySelector
+ *   - month HTML is cached and adjacent months are prefetched
+ *   - only the latest navigation may update the visible calendar
+ *   - selection reads indexed day states, with no per-day DOM queries
  *   - nothing is recalculated on hover or mousemove
  *
  * Booking rules:
@@ -22,9 +21,85 @@
 
     var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
         'August', 'September', 'October', 'November', 'December'];
+    var MONTH_CACHE_MS = 60000;
 
     function text(key, fallback) {
         return strings[key] || fallback;
+    }
+
+    // A cached page can contain an expired nonce and an old month. This
+    // read-only endpoint is deliberately independent of the page's nonce.
+    function getContext(suite) {
+        var body = new URLSearchParams();
+        body.set('action', 'bbe_calendar_context');
+        if (suite) {
+            body.set('suite', suite);
+        }
+
+        return fetch(ajaxUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body.toString()
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('Calendar context request failed');
+            }
+            return response.json();
+        }).then(function (response) {
+            if (!response || !response.success || !response.data || !response.data.nonce) {
+                throw new Error('Calendar context unavailable');
+            }
+            nonce = response.data.nonce;
+            return response.data;
+        });
+    }
+
+    var nonceRefresh = null;
+
+    function refreshNonce() {
+        if (!nonceRefresh) {
+            nonceRefresh = getContext('').finally(function () {
+                nonceRefresh = null;
+            });
+        }
+        return nonceRefresh;
+    }
+
+    // Retry only WordPress's explicit nonce rejection. In particular, never
+    // retry a booking submission after an ambiguous network/server failure.
+    function publicRequest(body) {
+        var sentNonce = nonce;
+
+        function send() {
+            body.set('nonce', nonce);
+            var encoded = body instanceof URLSearchParams;
+            return fetch(ajaxUrl, {
+                method: 'POST',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: encoded ? { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' } : undefined,
+                body: encoded ? body.toString() : body
+            });
+        }
+
+        return send().then(function (response) {
+            if (response.status !== 403) {
+                return response;
+            }
+            return response.clone().text().then(function (message) {
+                if (message.trim() !== '-1') {
+                    return response;
+                }
+                return (sentNonce === nonce ? refreshNonce() : Promise.resolve()).then(send);
+            });
+        }).then(function (response) {
+            if (!response.ok) {
+                throw new Error('Public request failed');
+            }
+            return response.json();
+        });
     }
 
     /* ---------------------------------------------------------------- dates */
@@ -79,6 +154,13 @@
         this.days = {};
         this.months = {};
         this.inflight = {};
+        this.cacheVersion = 0;
+        this.viewVersion = 0;
+        this.selectionVersion = 0;
+        this.contextReady = false;
+        this.firstDay = 0;
+        this.monthNames = MONTHS;
+        this.weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
         // day-number -> true/false, kept per month so a range spanning two
         // months can be checked even though only one is on screen.
@@ -86,7 +168,9 @@
 
         this.calBody = root.querySelector('#bbe-cal-body');
         this.calMonth = root.querySelector('#bbe-cal-month');
-        this.loading = root.querySelector('#bbe-cal-loading');
+        this.calRetry = root.querySelector('.bbe-cal-retry');
+        this.navButtons = root.querySelectorAll('.bbe-cal-nav');
+        this.selector = root.querySelector('#bbe-suite-select');
         this.form = root.querySelector('#bbe-request-form');
         this.sumIn = root.querySelector('#bbe-sum-in');
         this.sumOut = root.querySelector('#bbe-sum-out');
@@ -101,19 +185,26 @@
         this.fieldIn = root.querySelector('#bbe-field-in');
         this.fieldOut = root.querySelector('#bbe-field-out');
 
+        // A full-page cache may still serve markup from before the retry button existed.
+        if (!this.calRetry && this.calResult) {
+            this.calRetry = document.createElement('button');
+            this.calRetry.type = 'button';
+            this.calRetry.className = 'bbe-cal-retry';
+            this.calRetry.hidden = true;
+            this.calRetry.textContent = text('retry', 'Try again');
+            this.calResult.parentNode.insertBefore(this.calRetry, this.calResult.nextSibling);
+        }
+
         this.bind();
         this.bindPaymentTooltip();
-        this.indexMonth();
         this.refreshSummary();
-
-        // The first month is server-rendered, so warm the neighbours here.
-        this.prefetchNeighbours();
+        this.bootstrap();
     }
 
     Booking.prototype.bind = function () {
         var self = this;
 
-        this.root.querySelectorAll('.bbe-cal-nav').forEach(function (btn) {
+        this.navButtons.forEach(function (btn) {
             btn.addEventListener('click', function () {
                 self.changeMonth(btn.getAttribute('data-dir'));
             });
@@ -139,10 +230,17 @@
             }
         });
 
-        var selector = document.querySelector('#bbe-suite-select');
-        if (selector) {
-            selector.addEventListener('change', function () {
-                self.switchSuite(selector.value);
+        if (this.selector) {
+            this.selector.addEventListener('change', function () {
+                self.switchSuite(self.selector.value);
+            });
+        }
+
+        if (this.calRetry) {
+            this.calRetry.addEventListener('click', function () {
+                if (self.retryCalendar) {
+                    self.retryCalendar();
+                }
             });
         }
 
@@ -347,6 +445,124 @@
         }, true);
     };
 
+    Booking.prototype.setCalendarBusy = function (busy) {
+        this.calBody.setAttribute('aria-busy', busy ? 'true' : 'false');
+    };
+
+    Booking.prototype.setNavigationEnabled = function (enabled) {
+        this.navButtons.forEach(function (button) {
+            button.disabled = !enabled;
+        });
+    };
+
+    Booking.prototype.showPlaceholder = function (message) {
+        this.calBody.innerHTML = '<div class="bbe-cal-placeholder" role="status"></div>';
+        this.calBody.firstChild.textContent = message;
+        this.days = {};
+    };
+
+    Booking.prototype.clearCalendarError = function () {
+        if (this.calResult) {
+            this.calResult.hidden = true;
+            this.calResult.textContent = '';
+        }
+        if (this.calRetry) {
+            this.calRetry.hidden = true;
+        }
+        this.retryCalendar = null;
+    };
+
+    Booking.prototype.calendarError = function (retry) {
+        this.setCalendarBusy(false);
+        if (this.calResult) {
+            this.calResult.className = 'bbe-result bbe-result-error bbe-cal-result';
+            this.calResult.textContent = text('calendarError', 'Availability could not be loaded. Please try again.');
+            this.calResult.hidden = false;
+        }
+        if (this.calRetry) {
+            this.calRetry.hidden = false;
+        }
+        this.retryCalendar = retry;
+    };
+
+    Booking.prototype.invalidateMonths = function () {
+        if (this.loadTimer) {
+            window.clearTimeout(this.loadTimer);
+            this.loadTimer = null;
+        }
+        this.cacheVersion++;
+        this.months = {};
+        this.monthDays = {};
+        this.inflight = {};
+        this.days = {};
+    };
+
+    Booking.prototype.cacheMonth = function (data) {
+        data.cachedAt = Date.now();
+        this.months[data.year + '-' + data.month] = data;
+    };
+
+    Booking.prototype.cachedMonth = function (key) {
+        var data = this.months[key];
+        if (data && Date.now() - data.cachedAt < MONTH_CACHE_MS && Date.now() >= data.cachedAt) {
+            return data;
+        }
+        delete this.months[key];
+        delete this.monthDays[key];
+        return null;
+    };
+
+    /** Always replace cached page HTML with the site's current, live month. */
+    Booking.prototype.bootstrap = function () {
+        var self = this;
+        var version = ++this.viewVersion;
+        var suite = this.suite;
+        this.contextReady = false;
+        this.invalidateMonths();
+        this.clearCalendarError();
+        this.setNavigationEnabled(false);
+        if (this.selector) {
+            this.selector.disabled = true;
+        }
+        this.setCalendarBusy(true);
+        this.calMonth.textContent = text('calendarLoading', 'Loading availability…');
+        this.showPlaceholder(text('calendarLoading', 'Loading availability…'));
+
+        getContext(suite).then(function (data) {
+            if (version !== self.viewVersion || suite !== self.suite) {
+                return;
+            }
+            self.contextReady = true;
+            self.year = data.year;
+            self.month = data.month;
+            self.monthNames = data.months || MONTHS;
+            self.weekdays = data.weekdays || self.weekdays;
+            if (typeof data.firstDay === 'number') {
+                self.firstDay = data.firstDay;
+            }
+            if (self.selector) {
+                self.selector.disabled = false;
+            }
+            self.setNavigationEnabled(!!self.suite);
+
+            if (data.html) {
+                self.cacheMonth(data);
+                self.renderMonth(data);
+            } else {
+                self.calMonth.textContent = data.title;
+                self.showPlaceholder(text('selectSuiteCalendar', 'Select a suite to see availability.'));
+                self.setCalendarBusy(false);
+            }
+        }).catch(function () {
+            if (version !== self.viewVersion) {
+                return;
+            }
+            self.calMonth.textContent = text('calendarUnavailable', 'Availability unavailable');
+            self.showPlaceholder(text('calendarError', 'Availability could not be loaded. Please try again.'));
+            self.calendarError(function () { self.bootstrap(); });
+        });
+    };
+
     /**
      * Read the rendered month once and cache which days are bookable.
      * A single pass replaces every later DOM query.
@@ -360,8 +576,6 @@
         });
 
         this.monthDays[this.year + '-' + this.month] = this.days;
-        this.indexedMonths = this.indexedMonths || {};
-        this.indexedMonths[this.year + '-' + this.month] = true;
     };
 
     /**
@@ -378,7 +592,7 @@
         var months = this.monthDays || {};
 
         for (var key in months) {
-            if (Object.prototype.hasOwnProperty.call(months, key) && months[key][day] !== undefined) {
+            if (Object.prototype.hasOwnProperty.call(months, key) && this.cachedMonth(key) && months[key][day] !== undefined) {
                 return months[key][day];
             }
         }
@@ -431,22 +645,36 @@
     };
 
     Booking.prototype.switchSuite = function (suite) {
-        if (!suite) {
+        if (!this.contextReady || suite === this.suite) {
             return;
         }
 
         this.suite = suite;
-        this.months = {};
+        this.root.setAttribute('data-suite', suite);
+        this.viewVersion++;
+        this.invalidateMonths();
         this.resetSelection();
+        this.clearCalendarError();
+        this.setNavigationEnabled(!!suite);
 
         if (this.suiteField) {
             this.suiteField.value = suite;
+        }
+
+        if (!suite) {
+            this.showPlaceholder(text('selectSuiteCalendar', 'Select a suite to see availability.'));
+            this.setCalendarBusy(false);
+            return;
         }
 
         this.loadMonth(true);
     };
 
     Booking.prototype.changeMonth = function (direction) {
+        if (!this.contextReady || !this.suite) {
+            return;
+        }
+
         var year = this.year;
         var month = this.month + (direction === 'next' ? 1 : -1);
 
@@ -461,64 +689,120 @@
         this.loadMonth(false, year, month);
     };
 
-    /**
-     * Fetch a month. Cached months render with no network at all.
-     */
+    /** Update the requested month immediately; ignore superseded responses. */
     Booking.prototype.loadMonth = function (force, year, month) {
+        if (!this.contextReady || !this.suite) {
+            return;
+        }
+
         var self = this;
         var y = year || this.year;
         var m = month || this.month;
         var key = y + '-' + m;
+        var suite = this.suite;
+        var generation = this.cacheVersion;
+        var version = ++this.viewVersion;
 
-        if (!this.suite) {
+        if (this.loadTimer) {
+            window.clearTimeout(this.loadTimer);
+            this.loadTimer = null;
+        }
+        this.year = y;
+        this.month = m;
+        this.root.setAttribute('data-year', y);
+        this.root.setAttribute('data-month', m);
+        this.clearCalendarError();
+
+        var cached = !force && this.cachedMonth(key);
+        if (cached) {
+            this.renderMonth(cached);
             return;
         }
-
-        if (!force && this.months[key]) {
-            this.renderMonth(this.months[key]);
-            return;
+        if (force) {
+            delete this.months[key];
         }
 
-        // Paint the shell at once so navigation never feels stalled.
         this.showSkeleton(y, m);
+        this.setCalendarBusy(true);
+        var fetchTarget = function () {
+            self.loadTimer = null;
+            self.fetchMonth(y, m).then(function (data) {
+                if (version === self.viewVersion && generation === self.cacheVersion && suite === self.suite) {
+                    self.renderMonth(data);
+                }
+            }).catch(function () {
+                if (version === self.viewVersion && generation === self.cacheVersion && suite === self.suite) {
+                    self.calendarError(function () { self.loadMonth(true, y, m); });
+                }
+            });
+        };
 
-        this.fetchMonth(y, m, false).then(function (data) {
-            if (data) {
-                self.renderMonth(data);
-            }
-        });
+        // Reuse a prefetch immediately; coalesce a burst of uncached clicks.
+        if (this.inflight[key]) {
+            fetchTarget();
+        } else {
+            this.loadTimer = window.setTimeout(fetchTarget, 40);
+        }
     };
 
     Booking.prototype.renderMonth = function (data) {
-        if (this.calResult) {
-            this.calResult.hidden = true;
-        }
-
+        this.clearCalendarError();
         this.calBody.innerHTML = data.html;
         this.calMonth.textContent = data.title;
         this.year = data.year;
         this.month = data.month;
+        this.root.setAttribute('data-year', data.year);
+        this.root.setAttribute('data-month', data.month);
 
         if (typeof data.rate === 'number') {
             this.rate = data.rate;
         }
+        if (data.currency) {
+            this.currency = data.currency;
+        }
+        if (typeof data.minNights === 'number') {
+            this.minNights = data.minNights;
+        }
+        if (typeof data.firstDay === 'number') {
+            this.firstDay = data.firstDay;
+        }
+
+        var rate = this.root.querySelector('[data-bbe-rate]');
+        var rateWrap = this.root.querySelector('.bbe-rate');
+        var minLabel = this.root.querySelector('.bbe-cal-min');
+        if (rate && typeof data.rateLabel === 'string') {
+            rate.textContent = data.rateLabel;
+        }
+        if (rateWrap) {
+            rateWrap.hidden = !(this.rate > 0);
+        }
+        if (minLabel && data.minLabel) {
+            minLabel.textContent = data.minLabel;
+        }
 
         this.indexMonth();
         this.paintSelection();
+        this.refreshSummary();
+        this.setCalendarBusy(false);
         this.prefetchNeighbours();
     };
 
-    /**
-     * Quietly fetch the months either side so the arrows are instant.
-     * Runs in idle time and never blocks the UI.
-     */
+    /** Quietly warm adjacent months without racing later navigation. */
     Booking.prototype.prefetchNeighbours = function () {
         var self = this;
+        var year = this.year;
+        var month = this.month;
+        var suite = this.suite;
+        var version = this.viewVersion;
+        var generation = this.cacheVersion;
 
         var run = function () {
+            if (version !== self.viewVersion || generation !== self.cacheVersion || suite !== self.suite) {
+                return;
+            }
             [-1, 1].forEach(function (step) {
-                var m = self.month + step;
-                var y = self.year;
+                var m = month + step;
+                var y = year;
 
                 if (m > 12) {
                     m = 1;
@@ -528,7 +812,7 @@
                     y -= 1;
                 }
 
-                self.fetchMonth(y, m, true);
+                self.fetchMonth(y, m).catch(function () {});
             });
         };
 
@@ -539,162 +823,105 @@
         }
     };
 
-    /**
-     * Fetch a month into the cache. Returns a promise.
-     *
-     * @param {number}  y       Year.
-     * @param {number}  m       Month.
-     * @param {boolean} quiet   Suppress the spinner (background prefetch).
-     */
-    Booking.prototype.fetchMonth = function (y, m, quiet) {
+    /** Fetch once per month and suite; old suite data never enters a new cache. */
+    Booking.prototype.fetchMonth = function (y, m) {
         var self = this;
         var key = y + '-' + m;
+        var suite = this.suite;
+        var generation = this.cacheVersion;
+        var inflight = this.inflight;
 
-        if (!this.suite) {
-            return Promise.resolve(null);
+        if (!suite) {
+            return Promise.reject(new Error('Suite not selected'));
         }
-
-        if (this.months[key]) {
-            return Promise.resolve(this.months[key]);
+        var cached = this.cachedMonth(key);
+        if (cached) {
+            return Promise.resolve(cached);
         }
-
-        // A prefetch may already be fetching this month. Hand back the same
-        // promise so a click renders as soon as it lands instead of waiting on
-        // a second request that never comes.
-        if (this.inflight[key]) {
-            if (!quiet && this.loading) {
-                this.loading.hidden = false;
-            }
-
-            return this.inflight[key];
+        if (inflight[key]) {
+            return inflight[key];
         }
 
         var body = new URLSearchParams();
-        body.append('action', 'bbe_get_calendar');
-        body.append('nonce', nonce);
-        body.append('suite', this.suite);
-        body.append('year', y);
-        body.append('month', m);
+        body.set('action', 'bbe_get_calendar');
+        body.set('suite', suite);
+        body.set('year', y);
+        body.set('month', m);
 
-        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-
-        if (!quiet && this.loading) {
-            this.loading.hidden = false;
-        }
-
-        // Only one visible request at a time; background ones may overlap.
-        if (!quiet && this.pending && this.pending.abort) {
-            this.pending.abort();
-        }
-
-        if (!quiet) {
-            this.pending = controller;
-        }
-
-        var request = fetch(ajaxUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: body.toString(),
-            signal: controller ? controller.signal : undefined
-        })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-                delete self.inflight[key];
-
-                if (!res || !res.success || !res.data) {
-                    return null;
-                }
-
-                self.months[res.data.year + '-' + res.data.month] = res.data;
-
-                return res.data;
-            })
-            .catch(function (error) {
-                delete self.inflight[key];
-
-                if (error && error.name === 'AbortError') {
-                    return null;
-                }
-
-                if (!quiet) {
-                    self.showResult('error', text('error', 'Something went wrong. Please refresh and try again.'));
-                }
-
-                return null;
-            })
-            .finally(function () {
-                delete self.inflight[key];
-
-                if (!quiet && self.loading) {
-                    self.loading.hidden = true;
-                }
-                if (!quiet && self.pending === controller) {
-                    self.pending = null;
-                }
-            });
-
-        this.inflight[key] = request;
-
+        var request = publicRequest(body).then(function (response) {
+            var data = response && response.data;
+            if (!response || !response.success || !data || typeof data.html !== 'string' || data.year !== y || data.month !== m) {
+                throw new Error('Calendar month unavailable');
+            }
+            if (generation === self.cacheVersion && suite === self.suite) {
+                self.cacheMonth(data);
+            }
+            return data;
+        });
+        request = request.finally(function () {
+            if (inflight[key] === request) {
+                delete inflight[key];
+            }
+        });
+        inflight[key] = request;
         return request;
     };
 
-    /**
-     * Instant paint for a month whose data has not arrived yet: the real
-     * weekday header plus greyed placeholders, so the arrows respond at once.
-     */
+    /** Paint a localized, correctly aligned skeleton while the month loads. */
     Booking.prototype.showSkeleton = function (y, m) {
-        var names = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
-            'August', 'September', 'October', 'November', 'December'];
-        var dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-        var names2 = dow;
+        this.calMonth.textContent = (this.monthNames[m - 1] || MONTHS[m - 1]) + ' ' + y;
 
-        this.calMonth.textContent = names[m - 1] + ' ' + y;
-
-        var first = new Date(y, m - 1, 1).getDay();
-        var total = new Date(y, m, 0).getDate();
-        var html = '<table class="bbe-calendar is-loading" role="grid"><thead><tr>';
-
+        var table = document.createElement('table');
+        table.className = 'bbe-calendar is-loading';
+        table.setAttribute('aria-hidden', 'true');
+        var headRow = table.createTHead().insertRow();
         for (var i = 0; i < 7; i++) {
-            html += '<th scope="col">' + names2[i] + '</th>';
+            var th = document.createElement('th');
+            th.scope = 'col';
+            th.textContent = this.weekdays[(this.firstDay + i) % 7];
+            headRow.appendChild(th);
         }
 
-        html += '</tr></thead><tbody><tr>';
+        var first = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() - this.firstDay + 7) % 7;
+        var total = new Date(Date.UTC(y, m, 0)).getUTCDate();
+        var tbody = table.createTBody();
+        var row;
+        var count = first + total;
+        var cells = Math.ceil(count / 7) * 7;
 
-        for (var b = 0; b < first; b++) {
-            html += '<td class="bbe-cal-cell is-empty"></td>';
-        }
-
-        var col = first;
-
-        for (var d = 1; d <= total; d++) {
-            html += '<td class="bbe-cal-cell is-placeholder"></td>';
-
-            col++;
-            if (col === 7) {
-                html += '</tr>';
-                col = 0;
-                if (d < total) {
-                    html += '<tr>';
-                }
+        for (var cell = 0; cell < cells; cell++) {
+            if (cell % 7 === 0) {
+                row = tbody.insertRow();
+            }
+            var td = row.insertCell();
+            if (cell < first || cell >= count) {
+                td.className = 'bbe-cal-cell is-empty';
+            } else {
+                td.className = 'bbe-cal-cell is-placeholder';
+                var span = document.createElement('span');
+                span.className = 'bbe-day';
+                td.appendChild(span);
             }
         }
 
-        while (col > 0 && col < 7) {
-            html += '<td class="bbe-cal-cell is-empty"></td>';
-            col++;
-        }
-
-        html += '</tr></tbody></table>';
-
-        this.calBody.innerHTML = html;
+        this.calBody.innerHTML = '';
+        this.calBody.appendChild(table);
         this.days = {};
-        this.paintSelection();
     };
 
     /* ----------------------------------------------------------- selection */
 
     Booking.prototype.pickDate = function (date) {
+        if (!this.contextReady || !this.suite || this.calBody.getAttribute('aria-busy') === 'true') {
+            return;
+        }
+        if (!this.cachedMonth(this.year + '-' + this.month)) {
+            this.resetSelection();
+            this.loadMonth(true);
+            this.showResult('warn', text('calendarRefreshing', 'Refreshing availability. Please select your dates again.'));
+            return;
+        }
+
         var day = toDay(date);
         this.clearResult();
 
@@ -741,6 +968,7 @@
      * Apply a range. Instant: every night has already been checked locally.
      */
     Booking.prototype.applyRange = function (date) {
+        this.selectionVersion++;
         this.checkOut = date;
         this.paintSelection();
         this.refreshSummary();
@@ -799,32 +1027,30 @@
     Booking.prototype.confirmWithServer = function (date) {
         var self = this;
         var body = new URLSearchParams();
+        var version = ++this.selectionVersion;
+        var suite = this.suite;
+        var checkIn = this.checkIn;
 
-        body.append('action', 'bbe_check_availability');
-        body.append('nonce', nonce);
-        body.append('suite', this.suite);
-        body.append('check_in', this.checkIn);
-        body.append('check_out', date);
+        body.set('action', 'bbe_check_availability');
+        body.set('suite', suite);
+        body.set('check_in', checkIn);
+        body.set('check_out', date);
 
-        fetch(ajaxUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
-            body: body.toString()
-        })
-            .then(function (r) { return r.json(); })
-            .then(function (res) {
-                if (res && res.success) {
-                    self.applyRange(date);
-                    return;
-                }
-
-                self.showResult('warn', (res && res.data && res.data.message) || text('unavailable', 'Those dates are not available.'));
-            })
-            .catch(function () {
-                // Never strand the guest: submit validates again anyway.
+        publicRequest(body).then(function (res) {
+            if (version !== self.selectionVersion || suite !== self.suite || checkIn !== self.checkIn) {
+                return;
+            }
+            if (res && res.success) {
                 self.applyRange(date);
-            });
+                return;
+            }
+
+            self.showResult('warn', (res && res.data && res.data.message) || text('unavailable', 'Those dates are not available.'));
+        }).catch(function () {
+            if (version === self.selectionVersion && suite === self.suite && checkIn === self.checkIn) {
+                self.showResult('error', text('error', 'Something went wrong. Please try again.'));
+            }
+        });
     };
 
     Booking.prototype.minStayMessage = function () {
@@ -836,6 +1062,7 @@
     };
 
     Booking.prototype.startSelection = function (date) {
+        this.selectionVersion++;
         this.checkIn = date;
         this.checkOut = '';
         this.paintSelection();
@@ -843,6 +1070,7 @@
     };
 
     Booking.prototype.resetSelection = function () {
+        this.selectionVersion++;
         this.checkIn = '';
         this.checkOut = '';
         this.clearResult();
@@ -982,11 +1210,10 @@
         var original = button ? button.innerHTML : '';
 
         var data = new FormData(this.form);
-        data.append('action', 'bbe_submit_booking');
-        data.append('nonce', nonce);
-        data.append('suite', this.suite);
-        data.append('check_in', this.checkIn);
-        data.append('check_out', this.checkOut);
+        data.set('action', 'bbe_submit_booking');
+        data.set('suite', this.suite);
+        data.set('check_in', this.checkIn);
+        data.set('check_out', this.checkOut);
 
         this.busy = true;
 
@@ -995,15 +1222,10 @@
             button.innerHTML = '<span class="bbe-spinner"></span> ' + text('submitting', 'Sending…');
         }
 
-        fetch(ajaxUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            body: data
-        })
-            .then(function (r) { return r.json(); })
+        publicRequest(data)
             .then(function (res) {
                 if (res && res.success) {
-                    self.months = {};
+                    self.invalidateMonths();
 
                     // The form stays exactly where it is: hiding it left the
                     // panel empty and the guest with no way to request again
@@ -1024,7 +1246,7 @@
                 // is from before the calendar was refreshed, so redraw it from
                 // the server instead of leaving them looking at dates that are
                 // already taken.
-                self.months = {};
+                self.invalidateMonths();
                 self.loadMonth(true);
 
                 self.showResult('error', (res && res.data && res.data.message) ? res.data.message : text('error', 'Something went wrong.'), true);
