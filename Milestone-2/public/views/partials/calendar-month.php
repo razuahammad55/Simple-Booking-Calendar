@@ -21,7 +21,7 @@ if (!isset($settings)) {
     $settings = get_option('bbe_settings', array());
 }
 
-$first_day_of_week = intval(isset($settings['first_day_of_week']) ? $settings['first_day_of_week'] : 0);
+$first_day_of_week = max(0, intval(isset($settings['first_day_of_week']) ? $settings['first_day_of_week'] : 0)) % 7;
 $day_names = array(
     __('Sun', 'bluebird-booking'),
     __('Mon', 'bluebird-booking'),

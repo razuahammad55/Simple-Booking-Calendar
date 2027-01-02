@@ -58,11 +58,11 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
     <?php if (!$property && !$show_selector) : ?>
         <div class="bbe-notice-inline">
             <?php
-            if ($suite_key !== '') {
+            if ($atts['suite'] !== '') {
                 printf(
                     /* translators: %s: suite identifier from the shortcode */
                     esc_html__('The suite “%s” could not be found. Check the suite slug in the shortcode.', 'bluebird-booking'),
-                    esc_html($suite_key)
+                    esc_html($atts['suite'])
                 );
             } else {
                 esc_html_e('No suites are available to book yet.', 'bluebird-booking');
@@ -91,7 +91,7 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                             </svg>
                         </span>
                         <span class="bbe-cal-divider" aria-hidden="true"></span>
-                        <h3 class="bbe-cal-month" id="bbe-cal-month"><?php echo esc_html($month_label); ?></h3>
+                        <h3 class="bbe-cal-month" id="bbe-cal-month" aria-live="polite"><span class="bbe-cal-initial"><?php esc_html_e('Loading availability…', 'bluebird-booking'); ?></span><noscript><?php echo esc_html($month_label); ?></noscript></h3>
                     </div>
 
                     <div class="bbe-cal-controls">
@@ -112,6 +112,7 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
 
                 <div class="bbe-cal-main">
                     <div class="bbe-result bbe-cal-result" id="bbe-cal-result" hidden role="status" aria-live="polite"></div>
+                    <button type="button" class="bbe-cal-retry" hidden><?php esc_html_e('Try again', 'bluebird-booking'); ?></button>
 
                     <div class="bbe-legend">
                         <span><i class="bbe-dot bbe-dot-available"></i><?php esc_html_e('Available', 'bluebird-booking'); ?></span>
@@ -120,16 +121,17 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                         <span><i class="bbe-dot bbe-dot-past"></i><?php esc_html_e('Past', 'bluebird-booking'); ?></span>
                     </div>
 
-                    <div class="bbe-cal-body" id="bbe-cal-body">
-                        <?php if ($property && !empty($availability)) : ?>
-                            <?php include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php'; ?>
-                        <?php else : ?>
-                            <div class="bbe-cal-placeholder"><?php esc_html_e('Select a suite to see availability.', 'bluebird-booking'); ?></div>
-                        <?php endif; ?>
-
-                        <div class="bbe-cal-loading" id="bbe-cal-loading" hidden>
-                            <span class="bbe-spinner" aria-hidden="true"></span>
-                        </div>
+                    <div class="bbe-cal-body" id="bbe-cal-body" aria-busy="false">
+                        <div class="bbe-cal-placeholder bbe-cal-initial" role="status"><?php esc_html_e('Loading availability…', 'bluebird-booking'); ?></div>
+                        <noscript>
+                            <style>.bbe-booking .bbe-cal-initial { display: none !important; }</style>
+                            <?php if ($property && !empty($availability)) : ?>
+                                <?php include BBE_PLUGIN_DIR . 'public/views/partials/calendar-month.php'; ?>
+                            <?php else : ?>
+                                <div class="bbe-cal-placeholder"><?php esc_html_e('Select a suite to see availability.', 'bluebird-booking'); ?></div>
+                            <?php endif; ?>
+                            <p><?php esc_html_e('Enable JavaScript to request a reservation.', 'bluebird-booking'); ?></p>
+                        </noscript>
                     </div>
                 </div>
 
@@ -247,11 +249,9 @@ $min_nights = $this->plugin->bookings->min_nights_for($property);
                             </svg>
                         </span>
                         <span class="bbe-price-badge-text">
-                            <?php if ($rate > 0) : ?>
-                                <span class="bbe-rate">
-                                    <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
-                                </span>
-                            <?php endif; ?>
+                            <span class="bbe-rate" <?php echo $rate > 0 ? '' : 'hidden'; ?>>
+                                <strong data-bbe-rate><?php echo esc_html($currency . number_format_i18n($rate, 0)); ?></strong><span><?php esc_html_e('/ night', 'bluebird-booking'); ?></span>
+                            </span>
                             <span class="bbe-cal-min">
                                 <?php
                                 printf(

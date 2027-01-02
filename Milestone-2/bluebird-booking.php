@@ -3,7 +3,7 @@
  * Plugin Name: Bluebird Booking
  * Plugin URI: https://bluebird-estate.com/
  * Description: Suite reservations and booking requests for Bluebird Estate.
- * Version: 1.6.8
+ * Version: 1.6.9
  * Author: Bluebird Estate
  * Author URI: https://bluebird-estate.com/
  * License: GPL v2 or later
@@ -37,7 +37,7 @@ define('BBE_REF_PREFIX', 'BBE');           // New booking refs: BBE-YYYYMMDD-000
 define('BBE_TABLE_PREFIX', 'bbe_');        // Database table prefix.
 
 // Keep this version in sync with the plugin header and bump both for each update.
-define('BBE_VERSION', '1.6.8');
+define('BBE_VERSION', '1.6.9');
 define('BBE_PLUGIN_FILE', __FILE__);
 define('BBE_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('BBE_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -194,6 +194,8 @@ final class Bluebird_Booking {
      */
     public function register_ajax_handlers() {
         // Public.
+        add_action('wp_ajax_nopriv_bbe_calendar_context', array($this->frontend, 'ajax_calendar_context'));
+        add_action('wp_ajax_bbe_calendar_context', array($this->frontend, 'ajax_calendar_context'));
         add_action('wp_ajax_nopriv_bbe_get_calendar', array($this->frontend, 'ajax_get_calendar'));
         add_action('wp_ajax_bbe_get_calendar', array($this->frontend, 'ajax_get_calendar'));
         add_action('wp_ajax_nopriv_bbe_check_availability', array($this->frontend, 'ajax_check_availability'));
